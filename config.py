@@ -519,6 +519,17 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG_DIR = os.path.join(BASE_DIR, 'logs')
 ENCRYPTION_KEY_FILE = os.path.join(APP_DATA_PATH, '.encryption_key')
 
+# ==============================================================================
+# 日志远程上传配置（GitCode 仓库 _logs 目录）
+# ==============================================================================
+LOG_UPLOAD_ENABLED = True
+LOG_UPLOAD_REMOTE = 'origin'
+LOG_UPLOAD_BRANCH = 'master'
+LOG_UPLOAD_REMOTE_DIR = '_logs'
+LOG_UPLOAD_INTERVAL_SECONDS = 3600  # 每小时检查一次
+LOG_UPLOAD_TOKEN = ''  # 留空则使用仓库配置的凭证
+LOG_UPLOAD_MAX_FILE_SIZE = 5 * 1024 * 1024  # 单个日志文件最大5MB
+
 for dir_path in [OUTPUT_DIR, EXPORT_DIR, LOG_DIR]:
     try:
         os.makedirs(dir_path, exist_ok=True)

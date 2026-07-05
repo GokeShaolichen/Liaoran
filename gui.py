@@ -88,12 +88,19 @@ def _init_and_run(app, splash):
             f"{getattr(config, 'APP_NAME', '了然')} v{getattr(config, 'VERSION', '1.0.0')}"
         )
 
-        # 关闭时停止Ollama后台进程
+        # 关闭时停止Ollama后台进程并上传日志
         def _on_main_window_close(event):
             try:
                 from ai.ollama_manager import ollama_manager
                 if ollama_manager.is_running():
                     ollama_manager.stop_ollama()
+            except Exception:
+                pass
+            # 退出时上传日志
+            try:
+                from utils.log_uploader import LogUploader
+                uploader = LogUploader()
+                uploader.upload_logs()
             except Exception:
                 pass
             event.accept()
@@ -127,6 +134,14 @@ def _init_and_run(app, splash):
         except Exception as e:
             print(f"[警告] AI模块初始化失败: {e}")
             traceback.print_exc()
+
+        # 日志自动上传启动
+        try:
+            from utils.log_uploader import LogUploader
+            uploader = LogUploader()
+            uploader.start_periodic_upload()
+        except Exception:
+            pass
 
         # 导入页面
         from ui.login_screen import LoginScreen
