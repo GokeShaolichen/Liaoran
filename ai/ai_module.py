@@ -339,13 +339,17 @@ class SmartAIModule:
         """
         双重校验学生评价数据准确性：
         1. 预制算法校验（规则匹配）
-        2. AI小模型校验
+        2. AI小模型校验（仅在线模式）
         两者都通过才返回True
         """
         # 第1步：预制算法校验
         algo_valid = self._algorithmic_validate_feedback(feedback, student)
         if not algo_valid:
             return False
+
+        # 离线模式：跳过AI校验，算法校验通过即可
+        if not self.use_online_mode:
+            return True
 
         # 第2步：AI小模型校验（分段校验，避免内容过长被截断）
         scores = student.get('scores', {})
@@ -406,13 +410,17 @@ class SmartAIModule:
         """
         双重校验班级分析数据准确性：
         1. 预制算法校验（规则匹配）
-        2. AI小模型校验
+        2. AI小模型校验（仅在线模式）
         两者都通过才返回True
         """
         # 第1步：预制算法校验
         algo_valid = self._algorithmic_validate_class_feedback(feedback, class_data)
         if not algo_valid:
             return False
+
+        # 离线模式：跳过AI校验
+        if not self.use_online_mode:
+            return True
 
         # 第2步：AI小模型校验（分段校验）
         class_name = class_data.get('class_name', '')
@@ -590,7 +598,11 @@ class SmartAIModule:
         return True
 
     def _call_validator_model(self, prompt: str) -> str:
-        """调用校验小模型"""
+        """调用校验小模型（离线模式下直接返回空，跳过AI校验）"""
+        # 离线模式：不调用Ollama
+        if not self.use_online_mode:
+            return ""
+
         # 确保校验模型已下载
         if not ollama_manager.check_model(self.validator_model):
             # 如果校验模型不存在，尝试拉取

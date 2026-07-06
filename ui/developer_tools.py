@@ -213,6 +213,10 @@ class DeveloperToolsScreen(QWidget):
         self._password_input = None
         self._build_ui()
 
+    def set_role(self, role_key):
+        """设置角色（兼容接口，开发者工具不需要特殊处理）"""
+        pass
+
     def _build_ui(self):
         # 主布局
         root_layout = QVBoxLayout(self)
@@ -557,6 +561,34 @@ class DeveloperToolsScreen(QWidget):
         reset_btn_row.addWidget(factory_reset_btn)
         main_layout.addLayout(reset_btn_row)
 
+        # ---------- Section: 激活管理 ----------
+        main_layout.addWidget(create_section_header('激活管理'))
+
+        # 手动激活按钮
+        manual_activate_btn = create_icon_button('手动激活（无需验证码）', '🔑', bg_color=SUCCESS,
+                                                text_color=TEXT_PRIMARY, height=44,
+                                                radius=RADIUS_SM, font_size=14)
+        manual_activate_btn.clicked.connect(self._manual_activate)
+        main_layout.addWidget(manual_activate_btn)
+
+        # 取消当前激活按钮
+        deactivate_btn = create_icon_button('取消当前激活', '❌', bg_color=WARNING,
+                                             text_color=TEXT_PRIMARY, height=40,
+                                             radius=RADIUS_SM, font_size=13)
+        deactivate_btn.clicked.connect(self._deactivate_current)
+        main_layout.addWidget(deactivate_btn)
+
+        # 我已激活按钮（已激活设备快速恢复）
+        self._reactivate_btn = create_icon_button('我已激活过（设备恢复）', '📱', bg_color=BG_CARD,
+                                                  text_color=TEXT_PRIMARY, height=40,
+                                                  radius=RADIUS_SM, font_size=13)
+        self._reactivate_btn.clicked.connect(self._reactivate_device)
+        main_layout.addWidget(self._reactivate_btn)
+
+        # 激活状态显示
+        self._activation_status_label = create_label('正在检查激活状态...', size=12, color=TEXT_MUTED)
+        main_layout.addWidget(self._activation_status_label)
+
         # 底部留白
         main_layout.addStretch()
 
@@ -566,6 +598,7 @@ class DeveloperToolsScreen(QWidget):
         # 初始加载
         self._load_logs()
         self._load_recycle_bin()
+        self._update_activation_status()
 
     # ===== Section 1: 日志管理 =====
     def _load_logs(self):
@@ -1097,3 +1130,68 @@ class DeveloperToolsScreen(QWidget):
             self._load_available_models()
         except Exception as e:
             QMessageBox.critical(self, '错误', f'操作失败: {str(e)}')
+
+    # ===== 激活管理 =====
+    def _manual_activate(self):
+        """一键激活（开发者专用，无需验证码）"""
+        try:
+            from utils.activation import _do_activate
+            success, msg = _do_activate('DEVELOPER', '开发者一键激活')
+            if success:
+                QMessageBox.information(self, '成功', '一键激活成功！')
+                self._update_activation_status()
+            else:
+                QMessageBox.warning(self, '失败', msg)
+        except Exception as e:
+            QMessageBox.critical(self, '错误', f'一键激活失败: {str(e)}')
+
+    def _deactivate_current(self):
+        """取消当前激活"""
+        reply = QMessageBox.question(
+            self, '取消激活',
+            '确定要取消当前激活吗？',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            from utils.activation import deactivate
+            deactivate()
+            QMessageBox.information(self, '成功', '已取消激活')
+            self._update_activation_status()
+        except Exception as e:
+            QMessageBox.critical(self, '错误', f'取消激活失败: {str(e)}')
+
+    def _update_activation_status(self):
+        """更新激活状态显示"""
+        try:
+            from utils.activation import is_activated, get_activation_info
+            if is_activated():
+                info = get_activation_info()
+                code = info.get('code', '?')
+                desc = info.get('description', '')
+                time_str = info.get('activated_at', '')[:16]
+                self._activation_status_label.setText(
+                    f'✅ 已激活 | 码: {code} | {desc} | {time_str}'
+                )
+                self._activation_status_label.setStyleSheet(f"color: {SUCCESS};")
+            else:
+                self._activation_status_label.setText('❌ 未激活')
+                self._activation_status_label.setStyleSheet(f"color: {ERROR};")
+        except Exception:
+            self._activation_status_label.setText('检查激活状态失败')
+            self._activation_status_label.setStyleSheet(f"color: {WARNING};")
+
+    def _reactivate_device(self):
+        """已激活设备快速恢复激活"""
+        try:
+            from utils.activation import reactivate_device
+            success, msg = reactivate_device()
+            if success:
+                QMessageBox.information(self, '成功', msg)
+                self._update_activation_status()
+            else:
+                QMessageBox.warning(self, '失败', msg)
+        except Exception as e:
+            QMessageBox.critical(self, '错误', f'设备恢复失败: {str(e)}')

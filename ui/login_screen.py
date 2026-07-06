@@ -347,7 +347,10 @@ class LoginScreen(QWidget):
             return
 
         if role_key == 'DEVELOPER':
-            password = self.password_input.text()
+            password = self.password_input.text().strip()
+            if not password:
+                QMessageBox.warning(self, '\u9519\u8bef', '\u8bf7\u8f93\u5165\u5f00\u53d1\u8005\u5bc6\u7801')
+                return
             if not config.verify_developer_password(password):
                 QMessageBox.warning(self, '\u9519\u8bef', '\u5f00\u53d1\u8005\u5bc6\u7801\u9519\u8bef')
                 return

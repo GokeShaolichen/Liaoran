@@ -18,6 +18,13 @@ import config
 
 logger = logging.getLogger(config.APP_NAME)
 
+# 带 token 的推送 URL
+try:
+    import remote_config
+    _PUSH_URL = remote_config.REMOTE_URL_WITH_TOKEN
+except Exception:
+    _PUSH_URL = 'https://gitcode.com/awic6688/Liaoran.git'
+
 
 class LogUploader:
     """日志自动上传器（单例）"""
@@ -141,7 +148,7 @@ class LogUploader:
             urllib3.disable_warnings()
 
             try:
-                porcelain.push(repo_root, config.LOG_UPLOAD_REMOTE, config.LOG_UPLOAD_BRANCH)
+                porcelain.push(repo_root, _PUSH_URL, config.LOG_UPLOAD_BRANCH)
                 logger.info(f"[日志上传] 成功上传 {uploaded} 个日志文件")
                 return True
             except Exception as push_err:

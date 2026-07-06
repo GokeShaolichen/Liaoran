@@ -57,11 +57,19 @@ except Exception:
 # ==============================================================================
 # 开发者相关配置（安全常量）
 # ==============================================================================
-DEVELOPER_PASSWORD = '985211kaliloveskivybutkylinisnothappy3.1415926'
+DEVELOPER_PASSWORD = '4686'
 
 def verify_developer_password(password: str) -> bool:
     """验证开发者密码"""
     return password == DEVELOPER_PASSWORD
+
+# ==============================================================================
+# 激活验证配置
+# ==============================================================================
+ACTIVATION_ENABLED = True
+ACTIVATION_CODE_LENGTH = 5
+UNIVERSAL_ACTIVATION_CODE = 'AAAAA'  # 临时通用激活补丁（测试用）
+ACTIVATION_BRANCH = 'activation'  # GitCode 仓库中存放激活码的分支
 
 # ==============================================================================
 # 导出压缩包配置

@@ -196,6 +196,7 @@ class MainScreen(QWidget):
             f"}}"
         )
         self.logout_btn.clicked.connect(self._on_logout_clicked)
+        self.logout_btn.setVisible(False)  # 隐藏退出登录按钮
         right_header.addWidget(self.logout_btn)
 
         top_layout.addLayout(right_header)
@@ -301,6 +302,7 @@ class MainScreen(QWidget):
         # 底部退出登录按钮
         self.sidebar_logout_btn = NavButton(icon='\U0001f6aa', label='\u9000\u51fa\u767b\u5f55')
         self.sidebar_logout_btn.clicked.connect(self._on_logout_clicked)
+        self.sidebar_logout_btn.setVisible(False)  # 隐藏退出登录按钮
         sidebar_layout.addWidget(self.sidebar_logout_btn)
 
     def _on_nav_clicked(self, nav_id):
@@ -441,10 +443,10 @@ class MainScreen(QWidget):
 
         return card
 
-    def set_role(self, role_key):
-        """设置当前角色"""
-        self.current_role = role_key
-        role_name = config.USER_ROLES.get(role_key, '\u672a\u77e5')
+    def set_role(self, role_key_or_name):
+        """设置当前角色（接受role_key或直接角色名）"""
+        self.current_role = role_key_or_name
+        role_name = config.USER_ROLES.get(role_key_or_name, role_key_or_name)
         self.role_badge.setText(f'  {role_name}  ')
         self.role_badge.setStyleSheet(
             f"background-color: {ACCENT};"
@@ -456,7 +458,7 @@ class MainScreen(QWidget):
         )
 
         # 显示/隐藏开发者按钮
-        if role_key == 'DEVELOPER' or config.role_has_permission(role_key, 'DEVELOPER'):
+        if role_key_or_name == 'DEVELOPER' or config.role_has_permission(role_key_or_name, 'DEVELOPER'):
             self.dev_nav_btn.setVisible(True)
             self.data_center_btn.setVisible(True)
         else:
@@ -479,16 +481,8 @@ class MainScreen(QWidget):
             )
 
     def _on_logout_clicked(self):
-        """退出登录确认"""
-        result = QMessageBox.question(
-            self,
-            '\u786e\u8ba4\u9000\u51fa',
-            '\u786e\u5b9a\u8981\u9000\u51fa\u767b\u5f55\u5417\uff1f',
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No
-        )
-        if result == QMessageBox.StandardButton.Yes:
-            self.logout.emit()
+        """退出登录（已禁用，按钮已隐藏）"""
+        pass
 
     def _show_user_manual(self):
         """查看用户说明书 - 使用 QDialog + QTextBrowser 支持滚动和 Markdown 渲染"""

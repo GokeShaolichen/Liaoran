@@ -64,7 +64,7 @@ class GenerationWorker(QThread):
 
     def __init__(self, role_key, exam_id, class_id, subjects, db,
                  abc_lines=None, subject_max_scores=None, use_ollama=True,
-                 ollama_model=None, history_exam_id=None, parent=None):
+                 ollama_model=None, history_exam_id=None, auto_role='', parent=None):
         super().__init__(parent)
         self.role_key = role_key
         self.exam_id = exam_id
@@ -76,6 +76,7 @@ class GenerationWorker(QThread):
         self.use_ollama = use_ollama
         self.ollama_model = ollama_model or config.DEFAULT_AI_MODEL
         self.history_exam_id = history_exam_id
+        self.auto_role = auto_role
         self.chart_gen = ChartGenerator(role_key)
         self.report_gen = ReportGenerator()
         self.ai_module = SmartAIModule()
@@ -1206,6 +1207,7 @@ class WorkflowScreen(QWidget):
         self.abc_lines = config.DEFAULT_ABC_LINES.copy()
         self.use_ollama = True
         self.selected_ollama_model = config.DEFAULT_AI_MODEL
+        self.auto_role = ''  # 自动识别的角色
 
         # AI模块
         self.ai_module = SmartAIModule()
@@ -1302,9 +1304,14 @@ class WorkflowScreen(QWidget):
         """)
 
     def set_role(self, role_key):
-        """设置当前角色"""
-        self.role_key = role_key
-        self.logger.info(f"WorkflowScreen 角色设置为: {role_key}")
+        """设置当前角色（为空时使用自动识别结果或默认'教师'）"""
+        if role_key:
+            self.role_key = role_key
+        elif self.auto_role:
+            self.role_key = self.auto_role
+        else:
+            self.role_key = '教师'
+        self.logger.info(f"WorkflowScreen 角色设置为: {self.role_key}")
 
     def _setup_ui(self):
         main_layout = QVBoxLayout(self)
@@ -2413,6 +2420,10 @@ class WorkflowScreen(QWidget):
         if selected_class_id:
             self.class_id = selected_class_id
 
+        # 自动识别用户身份
+        self.auto_role = self._auto_detect_role()
+        self._on_generation_log(f'[身份] 自动识别角色: {self.auto_role}')
+
         if not self.exam_id or not self.class_id:
             QMessageBox.warning(self, '错误', '请先完成数据导入或选择班级')
             return
@@ -2456,6 +2467,7 @@ class WorkflowScreen(QWidget):
             use_ollama=self.use_ollama,
             ollama_model=self.selected_ollama_model,
             history_exam_id=history_exam_id,
+            auto_role=self.auto_role,
             parent=self
         )
         self.worker.progress.connect(self._on_generation_progress)
@@ -2521,6 +2533,63 @@ class WorkflowScreen(QWidget):
                 self._on_generation_log('[系统] 生成完成，已关闭Ollama进程')
         except Exception:
             pass
+
+    def _auto_detect_role(self):
+        """根据导入数据自动识别用户身份
+        规则一：科目数量 -> 单科=任课老师/备课组长；多科=班主任/学生/家长/年级主任
+        规则二：学生数量 -> 单学生=学生/家长；多学生=教师角色
+        规则三：班级/学校数量 -> 无班级或单班=班主任/任课教师；多班单校=年级组/备课组长；多校=多层
+        """
+        if not self.exam_id:
+            return '教师'
+
+        try:
+            # 获取科目数量
+            subjects = list(self.subject_ids.keys())
+            n_subjects = len(subjects)
+
+            # 获取学生数量
+            students = []
+            if self.class_id:
+                students = self.db.get_students_by_class(self.class_id)
+            n_students = len(students) if students else 0
+
+            # 获取班级数量
+            classes = self.db.get_all_classes()
+            n_classes = len(classes) if classes else 0
+
+            # 获取学校数量（通过班级名前缀推断）
+            schools = set()
+            if classes:
+                for cls in classes:
+                    name = cls.get('name', '')
+                    # 尝试提取学校名（格式如"XX中学-高三(1)班"）
+                    parts = name.split('-')
+                    if len(parts) > 1:
+                        schools.add(parts[0])
+            n_schools = len(schools) if schools else 1
+
+            # 规则二：学生数量判断
+            if n_students == 1:
+                return '学生/家长'
+            elif n_students == 0:
+                return '教师'
+
+            # 规则一：科目数量判断
+            if n_subjects == 1:
+                return '任课教师'
+            else:
+                # 规则三：班级/学校数量判断
+                if n_classes <= 1:
+                    return '班主任'
+                elif n_schools == 1:
+                    return '年级组长'
+                else:
+                    return '年级主任'
+
+        except Exception as e:
+            self.logger.error(f"自动识别角色失败: {e}")
+            return '教师'
 
     # =====================================================================
     # 步骤6 - 导出

@@ -143,8 +143,7 @@ def _init_and_run(app, splash):
         except Exception:
             pass
 
-        # 导入页面
-        from ui.login_screen import LoginScreen
+        # 导入页面（不再导入 login_screen）
         from ui.main_screen import MainScreen
         from ui.workflow_screen import WorkflowScreen
         from ui.system_settings import SystemSettingsScreen
@@ -152,12 +151,13 @@ def _init_and_run(app, splash):
         from ui.recycle_bin_screen import DeveloperDataCenterScreen
         from ui.data_management_screen import DataManagementScreen
 
+        from PyQt6.QtWidgets import QInputDialog, QLineEdit, QMessageBox, QDialog, QVBoxLayout, QHBoxLayout, QPushButton
+
         # 创建页面容器
         stacked = QStackedWidget()
         window.setCentralWidget(stacked)
 
         # 创建页面实例
-        login_screen = LoginScreen()
         main_screen = MainScreen()
         workflow_screen = WorkflowScreen()
         settings_screen = SystemSettingsScreen()
@@ -165,47 +165,163 @@ def _init_and_run(app, splash):
         data_center_screen = DeveloperDataCenterScreen()
         data_management_screen = DataManagementScreen()
 
-        stacked.addWidget(login_screen)            # index 0
-        stacked.addWidget(main_screen)             # index 1
-        stacked.addWidget(workflow_screen)         # index 2
-        stacked.addWidget(settings_screen)         # index 3
-        stacked.addWidget(dev_screen)              # index 4
-        stacked.addWidget(data_center_screen)      # index 5
-        stacked.addWidget(data_management_screen)  # index 6
+        stacked.addWidget(main_screen)             # index 0
+        stacked.addWidget(workflow_screen)         # index 1
+        stacked.addWidget(settings_screen)         # index 2
+        stacked.addWidget(dev_screen)              # index 3
+        stacked.addWidget(data_center_screen)      # index 4
+        stacked.addWidget(data_management_screen)  # index 5
 
-        # 连接信号：登录 -> 切换到主界面
+        # 当前角色
         current_role = ['']
 
-        def on_navigate_to_main(role_key):
-            current_role[0] = role_key
-            main_screen.set_role(role_key)
+        # F12 开发者入口
+        def _on_f12_pressed(event):
+            if event.key() == Qt.Key.Key_F12:
+                event.accept()
+                # 弹出密码验证
+                password, ok = QInputDialog.getText(
+                    window, '开发者验证', '请输入开发者密码：',
+                    QLineEdit.EchoMode.Password
+                )
+                if ok and password and config.verify_developer_password(str(password)):
+                    stacked.setCurrentIndex(3)  # 开发者工具页面
+                    dev_screen.set_role('DEVELOPER')
+                elif ok:
+                    QMessageBox.warning(window, '错误', '密码错误')
+            else:
+                QMainWindow.keyPressEvent(window, event)
+
+        window.keyPressEvent = _on_f12_pressed
+
+        # 启动后直接进入 main_screen
+        # 激活验证逻辑
+        is_developer_mode = [False]
+
+        def _check_activation():
+            """检查激活状态，未激活则弹出激活对话框"""
+            if not getattr(config, 'ACTIVATION_ENABLED', False):
+                return
+            try:
+                from utils.activation import is_activated, activate_with_code, reactivate_device
+
+                # 已激活则跳过
+                if is_activated():
+                    return
+
+                # 未激活，弹出对话框
+                while not is_activated():
+                    dialog = QDialog(window)
+                    dialog.setWindowTitle('激活验证')
+                    dialog.setFixedSize(360, 200)
+                    dialog.setStyleSheet(f"""
+                        QDialog {{
+                            background-color: #1e1e2e;
+                            color: #cdd6f4;
+                        }}
+                        QLabel {{
+                            font-size: 14px;
+                            padding: 8px;
+                        }}
+                        QLineEdit {{
+                            background-color: #313244;
+                            color: #cdd6f4;
+                            border: 1px solid #45475a;
+                            border-radius: 6px;
+                            padding: 8px 12px;
+                            font-size: 14px;
+                        }}
+                        QPushButton {{
+                            background-color: #89b4fa;
+                            color: #1e1e2e;
+                            border: none;
+                            border-radius: 6px;
+                            padding: 10px 20px;
+                            font-size: 14px;
+                            font-weight: bold;
+                        }}
+                        QPushButton:disabled {{
+                            background-color: #45475a;
+                            color: #6c7086;
+                        }}
+                    """)
+                    layout = QVBoxLayout(dialog)
+
+                    layout.addWidget(QLabel('首次使用请输入激活码：'))
+                    code_input = QLineEdit()
+                    code_input.setPlaceholderText(f'{config.ACTIVATION_CODE_LENGTH}位激活码（大写字母+数字）')
+                    code_input.setMaxLength(config.ACTIVATION_CODE_LENGTH)
+                    layout.addWidget(code_input)
+
+                    btn_row = QHBoxLayout()
+                    activate_btn = QPushButton('激活')
+                    reactivate_btn = QPushButton('我已激活过')
+                    cancel_btn = QPushButton('退出')
+                    btn_row.addWidget(activate_btn)
+                    btn_row.addWidget(reactivate_btn)
+                    btn_row.addWidget(cancel_btn)
+                    layout.addLayout(btn_row)
+
+                    result = {'action': None}
+
+                    def do_activate():
+                        code = code_input.text().strip().upper()
+                        if not code:
+                            QMessageBox.warning(dialog, '提示', '请输入激活码')
+                            return
+                        success, msg = activate_with_code(code)
+                        if success:
+                            QMessageBox.information(dialog, '成功', msg)
+                            result['action'] = 'activated'
+                            dialog.accept()
+                        else:
+                            QMessageBox.warning(dialog, '激活失败', msg)
+
+                    def do_reactivate():
+                        success, msg = reactivate_device()
+                        if success:
+                            QMessageBox.information(dialog, '成功', msg)
+                            result['action'] = 'activated'
+                            dialog.accept()
+                        else:
+                            QMessageBox.warning(dialog, '恢复失败', msg)
+
+                    activate_btn.clicked.connect(do_activate)
+                    reactivate_btn.clicked.connect(do_reactivate)
+                    cancel_btn.clicked.connect(dialog.reject)
+
+                    dialog.exec()
+
+                    if result['action'] != 'activated':
+                        # 用户选择了退出或关闭窗口
+                        if result['action'] is None:
+                            return  # 用户取消，仍然允许使用（ grace period ）
+            except Exception as e:
+                print(f"[警告] 激活检查失败: {e}")
+
+        def _on_window_shown():
+            """窗口显示后的初始化"""
+            _check_activation()
             main_screen.on_enter()
-            workflow_screen.set_role(role_key)
-            stacked.setCurrentIndex(1)
-
-        login_screen.navigate_to_main.connect(on_navigate_to_main)
-
-        # 连接信号：退出登录 -> 切换到登录界面
-        main_screen.logout.connect(lambda: stacked.setCurrentIndex(0))
 
         # 连接导航信号到子页面
         def go_workflow():
             workflow_screen.set_role(current_role[0])
-            stacked.setCurrentIndex(2)
+            stacked.setCurrentIndex(1)
 
         def go_settings(x):
-            stacked.setCurrentIndex(3)
+            stacked.setCurrentIndex(2)
 
         def go_developer(x):
-            stacked.setCurrentIndex(4)
+            stacked.setCurrentIndex(3)
 
         def go_data_center():
             data_center_screen.set_role(current_role[0])
-            stacked.setCurrentIndex(5)
+            stacked.setCurrentIndex(4)
 
         def go_data_management():
             data_management_screen.set_role(current_role[0])
-            stacked.setCurrentIndex(6)
+            stacked.setCurrentIndex(5)
 
         main_screen.navigate_to_workflow.connect(go_workflow)
         main_screen.navigate_to_settings.connect(go_settings)
@@ -214,11 +330,11 @@ def _init_and_run(app, splash):
         main_screen.navigate_to_recycle_bin.connect(go_data_center)
 
         # 子页面返回信号 -> 回到主界面
-        workflow_screen.go_back.connect(lambda: stacked.setCurrentIndex(1))
-        settings_screen.go_back.connect(lambda: stacked.setCurrentIndex(1))
-        dev_screen.go_back.connect(lambda: stacked.setCurrentIndex(1))
-        data_center_screen.go_back.connect(lambda: stacked.setCurrentIndex(1))
-        data_management_screen.go_back.connect(lambda: stacked.setCurrentIndex(1))
+        workflow_screen.go_back.connect(lambda: stacked.setCurrentIndex(0))
+        settings_screen.go_back.connect(lambda: stacked.setCurrentIndex(0))
+        dev_screen.go_back.connect(lambda: stacked.setCurrentIndex(0))
+        data_center_screen.go_back.connect(lambda: stacked.setCurrentIndex(0))
+        data_management_screen.go_back.connect(lambda: stacked.setCurrentIndex(0))
 
         # 设置窗口图标
         icon_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', 'icon.ico')
@@ -232,6 +348,8 @@ def _init_and_run(app, splash):
             window.show()
             window.raise_()
             window.activateWindow()
+            # 窗口显示后执行激活检查和初始化
+            _on_window_shown()
 
         splash.finished.connect(show_main_window)
         splash.finish()  # 初始化完毕，通知 splash（保证至少显示3秒）
