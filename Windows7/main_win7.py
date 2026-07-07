@@ -9,5 +9,5 @@ win7_dir = os.path.dirname(os.path.abspath(__file__))
 if win7_dir not in sys.path:
     sys.path.insert(0, win7_dir)
 
-from gui import main
-main()
+from gui import run_gui
+run_gui()
