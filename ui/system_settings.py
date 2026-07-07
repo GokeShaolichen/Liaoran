@@ -241,6 +241,13 @@ class SystemSettingsScreen(QWidget):
         btn_row1.addWidget(reset_btn)
         card1.layout().addLayout(btn_row1)
 
+        # 保存状态提示
+        self._save_status = QLabel('')
+        self._save_status.setStyleSheet(f"color: {SUCCESS}; font-size: 12px;")
+        self._save_status.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self._save_status.setFixedHeight(20)
+        card1.layout().addWidget(self._save_status)
+
         main_layout.addWidget(card1)
         main_layout.addWidget(create_divider())
 
@@ -364,9 +371,16 @@ class SystemSettingsScreen(QWidget):
             chart_type = self._chart_combo.currentText()
             config.CHART_TITLE_TEMPLATES[chart_type] = template_text
             self.logger.info(f'保存图表标题模板：{chart_type} = {template_text}')
-            QMessageBox.information(self, '成功', '标题模板已保存')
+            self._save_status.setText('配置已保存')
+            # 3秒后自动清除
+            from PyQt6.QtCore import QTimer
+            QTimer.singleShot(3000, lambda: self._save_status.setText(''))
         except Exception as e:
-            QMessageBox.critical(self, '错误', f'保存失败：{str(e)}')
+            self._save_status.setStyleSheet(f"color: {ERROR}; font-size: 12px;")
+            self._save_status.setText(f'保存失败: {str(e)[:30]}')
+            from PyQt6.QtCore import QTimer
+            QTimer.singleShot(3000, lambda: self._save_status.setText(''))
+            QTimer.singleShot(3000, lambda: self._save_status.setStyleSheet(f"color: {SUCCESS}; font-size: 12px;"))
 
     def _reset_chart_title(self):
         try:

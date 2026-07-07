@@ -312,6 +312,25 @@ def _init_and_run(app, splash):
 
                     result = {'action': None}
                     worker = [None]  # 用列表包裹以便在嵌套函数中修改
+                    pulse_state = {'count': 0, 'timer': None}  # 脉冲动画状态
+
+                    def _pulse():
+                        """激活按钮脉冲动画"""
+                        pulse_state['count'] += 1
+                        dots = '.' * (pulse_state['count'] % 4)
+                        activate_btn.setText(f'验证中{dots}')
+                        if pulse_state['count'] < 60:  # 最多30秒
+                            pulse_state['timer'] = QTimer.singleShot(500, _pulse)
+
+                    def _stop_pulse():
+                        """停止脉冲动画"""
+                        if pulse_state['timer']:
+                            try:
+                                QTimer.singleShot(0, lambda: None)  # no-op
+                            except Exception:
+                                pass
+                        pulse_state['count'] = 0
+                        activate_btn.setText('激活')
 
                     def on_result_ready(success, msg):
                         progress_bar.hide()
@@ -319,6 +338,8 @@ def _init_and_run(app, splash):
                         reactivate_btn.setEnabled(True)
                         cancel_btn.setEnabled(True)
                         status_label.setText('')
+                        pulse_state['count'] = 0
+                        activate_btn.setText('激活')
                         if success:
                             QMessageBox.information(dialog, '成功', msg)
                             result['action'] = 'activated'
@@ -347,6 +368,9 @@ def _init_and_run(app, splash):
                         reactivate_btn.setEnabled(False)
                         cancel_btn.setEnabled(False)
                         status_label.setText('正在验证...')
+                        # 启动脉冲动画
+                        pulse_state['count'] = 0
+                        QTimer.singleShot(500, _pulse)
                         w = ActivationWorker(code=code)
                         worker[0] = w
                         w.result_ready.connect(on_result_ready)
@@ -359,6 +383,9 @@ def _init_and_run(app, splash):
                         reactivate_btn.setEnabled(False)
                         cancel_btn.setEnabled(False)
                         status_label.setText('正在验证...')
+                        # 启动脉冲动画
+                        pulse_state['count'] = 0
+                        QTimer.singleShot(500, _pulse)
                         w = ActivationWorker(is_reactivate=True)
                         worker[0] = w
                         w.result_ready.connect(on_result_ready)

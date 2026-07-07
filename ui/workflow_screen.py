@@ -55,6 +55,105 @@ from utils.logger import Logger
 # 后台生成线程
 # =============================================================================
 
+class ImportWorker(QThread):
+    """后台导入工作线程，支持进度反馈"""
+    progress = pyqtSignal(int)       # 0-100
+    status = pyqtSignal(str)         # 状态文字
+    finished_import = pyqtSignal(bool, str, int)  # 是否成功, 消息, 导入数量
+
+    def __init__(self, df_clean, structure, subjects, exam_name, exam_date,
+                 grade, class_name, db, logger, parent=None):
+        super().__init__(parent)
+        self.df_clean = df_clean
+        self.structure = structure
+        self.subjects = subjects
+        self.exam_name = exam_name
+        self.exam_date = exam_date
+        self.grade = grade
+        self.class_name = class_name
+        self.db = db
+        self.logger = logger
+        self.exam_id = None
+        self.class_id = None
+        self.subject_ids = {}
+
+    def run(self):
+        try:
+            self.status.emit('正在清理数据...')
+            self.progress.emit(5)
+
+            df_clean = self.df_clean
+            structure = self.structure
+            subjects = self.subjects
+            name_col = structure.get('name_column')
+            score_cols = structure.get('score_columns', [])
+
+            # 1. 添加考试
+            self.status.emit('正在创建考试记录...')
+            self.progress.emit(10)
+            self.exam_id = self.db.add_exam(self.exam_name, self.exam_date, self.grade)
+            self.logger.info(f"添加考试: {self.exam_name}, ID={self.exam_id}")
+
+            # 2. 添加班级
+            self.status.emit('正在创建班级记录...')
+            self.progress.emit(15)
+            self.class_id = self.db.add_class(self.class_name, self.grade)
+            self.logger.info(f"添加班级: {self.class_name}, ID={self.class_id}")
+
+            # 3. 添加科目
+            self.status.emit('正在创建科目记录...')
+            self.progress.emit(20)
+            self.subject_ids = {}
+            for subject in subjects:
+                sid = self.db.add_subject(subject, 100)
+                self.subject_ids[subject] = sid
+                self.logger.info(f"添加科目: {subject}, ID={sid}")
+
+            # 4. 添加学生和成绩
+            total = len(df_clean)
+            imported_count = 0
+
+            self.status.emit(f'正在导入 0/{total} (0%)')
+
+            for i, (_, row) in enumerate(df_clean.iterrows()):
+                student_name = str(row.get(name_col, '')).strip() if name_col else ''
+                if not student_name:
+                    continue
+
+                # 添加学生
+                student_id = self.db.add_student(student_name, self.class_id)
+
+                # 添加成绩
+                for col in score_cols:
+                    subject_name = None
+                    for subj in subjects:
+                        if subj in str(col):
+                            subject_name = subj
+                            break
+
+                    if subject_name and subject_name in self.subject_ids:
+                        score = row.get(col)
+                        if pd.notna(score):
+                            self.db.add_score(
+                                student_id, self.exam_id,
+                                self.subject_ids[subject_name], float(score)
+                            )
+
+                imported_count += 1
+                pct = int(20 + (i + 1) / total * 80)
+                self.progress.emit(pct)
+                self.status.emit(f'正在导入 {i+1}/{total} ({pct}%)')
+
+            self.progress.emit(100)
+            self.status.emit(f'导入完成，共 {imported_count} 个学生')
+            self.logger.info(f"导入完成: {imported_count} 个学生")
+            self.finished_import.emit(True, '', imported_count)
+
+        except Exception as e:
+            self.logger.error(f"导入失败: {e}")
+            self.finished_import.emit(False, str(e), 0)
+
+
 class GenerationWorker(QThread):
     """后台生成工作线程"""
     progress = pyqtSignal(int, str)          # 进度百分比, 状态消息
@@ -1735,6 +1834,16 @@ class WorkflowScreen(QWidget):
         self.confirm_import_btn.clicked.connect(self._confirm_import)
         btn_layout.addWidget(self.confirm_import_btn)
 
+        # 导入进度条
+        self._import_progress = create_progress_bar(100)
+        self._import_progress.setValue(0)
+        self._import_progress.setVisible(False)
+        btn_layout.addWidget(self._import_progress)
+
+        self._import_status = create_label('', color=TEXT_SECONDARY, halign='center')
+        self._import_status.setVisible(False)
+        btn_layout.addWidget(self._import_status)
+
         layout.addLayout(btn_layout)
         layout.addStretch()
         self.stack.addWidget(page)
@@ -1799,73 +1908,55 @@ class WorkflowScreen(QWidget):
             QMessageBox.warning(self, '输入错误', '请输入班级名称')
             return
 
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             # 清理数据
             df_clean = self.excel_reader.clean_data(self.current_df, self.current_structure)
+        except Exception as e:
+            QMessageBox.critical(self, '错误', f'数据清理失败: {e}')
+            return
 
-            # 1. 添加考试
-            self.exam_id = self.db.add_exam(exam_name, exam_date, grade)
-            self.logger.info(f"添加考试: {exam_name}, ID={self.exam_id}")
+        subjects = self.current_structure.get('detected_subjects', [])
 
-            # 2. 添加班级
-            self.class_id = self.db.add_class(class_name, grade)
-            self.logger.info(f"添加班级: {class_name}, ID={self.class_id}")
+        # 禁用按钮，显示进度条
+        self.confirm_import_btn.setEnabled(False)
+        self.confirm_import_btn.setText('导入中...')
+        self._import_progress.setVisible(True)
+        self._import_progress.setValue(0)
+        self._import_status.setVisible(True)
+        self._import_status.setText('准备导入...')
 
-            # 3. 添加科目
-            subjects = self.current_structure.get('detected_subjects', [])
-            self.subject_ids = {}
-            for subject in subjects:
-                sid = self.db.add_subject(subject, 100)
-                self.subject_ids[subject] = sid
-                self.logger.info(f"添加科目: {subject}, ID={sid}")
+        self._import_worker = ImportWorker(
+            df_clean, self.current_structure, subjects,
+            exam_name, exam_date, grade, class_name,
+            self.db, self.logger, parent=self
+        )
+        self._import_worker.progress.connect(self._import_progress.setValue)
+        self._import_worker.status.connect(self._import_status.setText)
+        self._import_worker.finished_import.connect(self._on_import_finished)
+        self._import_worker.start()
 
-            # 4. 添加学生和成绩
-            name_col = self.current_structure.get('name_column')
-            score_cols = self.current_structure.get('score_columns', [])
-            class_col = self.current_structure.get('class_column')
+    def _on_import_finished(self, success, error_msg, imported_count):
+        """导入完成回调"""
+        self.confirm_import_btn.setEnabled(True)
+        self.confirm_import_btn.setText('确认导入')
 
-            imported_count = 0
-            for _, row in df_clean.iterrows():
-                student_name = str(row.get(name_col, '')).strip() if name_col else ''
-                if not student_name:
-                    continue
-
-                # 添加学生
-                student_id = self.db.add_student(student_name, self.class_id)
-
-                # 添加成绩
-                for col in score_cols:
-                    subject_name = None
-                    for subj in subjects:
-                        if subj in str(col):
-                            subject_name = subj
-                            break
-
-                    if subject_name and subject_name in self.subject_ids:
-                        score = row.get(col)
-                        if pd.notna(score):
-                            self.db.add_score(
-                                student_id, self.exam_id,
-                                self.subject_ids[subject_name], float(score)
-                            )
-
-                imported_count += 1
-
-            self.logger.info(f"导入完成: {imported_count} 个学生")
+        if success:
+            self._import_progress.setValue(100)
+            self._import_status.setText(f'导入完成，共 {imported_count} 个学生')
+            # 从 worker 获取 exam_id 和 class_id
+            self.exam_id = self._import_worker.exam_id
+            self.class_id = self._import_worker.class_id
+            self.subject_ids = self._import_worker.subject_ids
             QMessageBox.information(
                 self, '导入成功',
                 f'成功导入 {imported_count} 个学生的成绩数据！\n'
                 f'考试ID: {self.exam_id}, 班级ID: {self.class_id}'
             )
-
             self._goto_step(2)
-
-        except Exception as e:
-            self.logger.error(f"导入失败: {e}")
-            QMessageBox.critical(self, '导入失败', f'数据导入失败:\n{str(e)}')
-        finally:
-            QApplication.restoreOverrideCursor()
+        else:
+            self._import_progress.setValue(0)
+            self._import_status.setText('导入失败')
+            QMessageBox.critical(self, '导入失败', f'数据导入失败:\n{error_msg}')
 
     # =====================================================================
     # 步骤3 - 设置配置
@@ -2941,6 +3032,9 @@ class WorkflowScreen(QWidget):
             export_folder = os.path.join(export_dir, f'了然导出_{timestamp}')
             os.makedirs(export_folder, exist_ok=True)
 
+            self.export_progress.setValue(10)
+            self.export_status_label.setText('正在读取数据...')
+
             all_files = []
 
             # 分离学生级和班级级文件
@@ -2992,6 +3086,8 @@ class WorkflowScreen(QWidget):
             #           └── ...
 
             # 班级报告文件夹
+            self.export_progress.setValue(40)
+            self.export_status_label.setText('正在生成班级报告...')
             class_report_dir = os.path.join(export_folder, '班级报告')
             os.makedirs(class_report_dir, exist_ok=True)
             for filepath in class_charts:
@@ -3009,6 +3105,8 @@ class WorkflowScreen(QWidget):
                 all_files.append(os.path.join('班级报告', '班级AI分析.txt'))
 
             # 学生报告文件夹
+            self.export_progress.setValue(60)
+            self.export_status_label.setText('正在生成学生报告...')
             student_report_dir = os.path.join(export_folder, '学生报告')
             os.makedirs(student_report_dir, exist_ok=True)
             all_student_names = set(list(student_charts.keys()) + list(student_reports.keys()) + list(student_ai.keys()))

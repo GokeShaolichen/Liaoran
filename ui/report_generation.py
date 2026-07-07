@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QDialog,
     QTextBrowser, QFrame,
-    QMessageBox,
+    QMessageBox, QApplication,
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QCursor
@@ -347,6 +347,11 @@ class ReportGenerationScreen(QWidget):
         ai_info.setFixedHeight(36)
         params_layout.addWidget(ai_info)
 
+        # AI 生成状态提示
+        self._ai_status = create_label('', size=12, color=ACCENT_LIGHT, halign='center')
+        self._ai_status.setFixedHeight(22)
+        params_layout.addWidget(self._ai_status)
+
         # 生成按钮
         self._ai_gen_btn = create_button('生成AI评价', height=48, bg_color=ACCENT,
                                          radius=RADIUS_MD, font_size=16)
@@ -497,6 +502,11 @@ class ReportGenerationScreen(QWidget):
             self._show_message_popup('提示', '请选择学生')
             return
 
+        self._ai_gen_btn.setEnabled(False)
+        self._ai_gen_btn.setText('生成中...')
+        self._ai_status.setText('AI 正在分析成绩数据...')
+        QApplication.processEvents()
+
         try:
             student_scores = self._get_student_scores(student_name)
             if not student_scores:
@@ -515,11 +525,16 @@ class ReportGenerationScreen(QWidget):
                 'scores': student_scores,
             }
 
+            self._ai_status.setText('AI 正在生成个性化评价...')
+            QApplication.processEvents()
+
             feedback, error = self.ai_module.generate_student_feedback(
                 student_data,
                 class_avg=None,
                 historical_data=None,
             )
+
+            self._ai_status.setText('')
 
             if error:
                 self._show_message_popup('错误', error, ERROR)
@@ -531,6 +546,9 @@ class ReportGenerationScreen(QWidget):
         except Exception as e:
             self.logger.error(f'AI评价生成失败：{str(e)}')
             self._show_message_popup('生成失败', str(e), ERROR)
+        finally:
+            self._ai_gen_btn.setEnabled(True)
+            self._ai_gen_btn.setText('生成AI评价')
 
     def _show_ai_feedback_result(self, student_name, feedback):
         """AI评价结果弹窗 - QDialog + QTextBrowser + 保存/关闭按钮"""

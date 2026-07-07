@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import (
     QHeaderView, QMessageBox, QDialog, QSpinBox, QTextEdit,
     QAbstractItemView, QFileDialog, QComboBox, QFrame
 )
-from PyQt6.QtCore import Qt, QThread, pyqtSignal
+from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer
 from PyQt6.QtGui import QFont, QColor, QIcon
 
 # 尝试从主项目导入样式变量，失败则使用本地定义
@@ -215,6 +215,7 @@ class DevToolkitWindow(QMainWindow):
         self._not_pushed = set()  # 本地新建、尚未推送到远程的激活码集合
         self._filter_type = "all"  # 当前筛选类型
         self._displayed_codes = []  # 当前表格中显示的激活码列表（过滤后）
+        self._push_pulse_count = 0  # 推送按钮脉冲动画计数器
 
         self._init_ui()
         self._load_all_codes()
@@ -893,7 +894,18 @@ class DevToolkitWindow(QMainWindow):
     def _on_push(self):
         """推送到 GitCode"""
         self._btn_push.setEnabled(False)
-        self._btn_push.setText("推送中...")
+
+        # 启动脉冲动画
+        self._push_pulse_count = 0
+
+        def _pulse():
+            self._push_pulse_count += 1
+            dots = '.' * (self._push_pulse_count % 4)
+            self._btn_push.setText(f'推送中{dots}')
+            if self._push_pulse_count < 60:  # 最多30秒
+                self._push_pulse_timer = QTimer.singleShot(500, _pulse)
+
+        self._push_pulse_timer = QTimer.singleShot(500, _pulse)
 
         # 断开旧 worker 的信号连接，防止多次点击时旧信号干扰按钮状态
         if hasattr(self, '_worker') and self._worker is not None:
