@@ -66,7 +66,6 @@ def _get_device_name() -> str:
 
 def _get_repo_root() -> str:
     """查找Git仓库根目录"""
-    from remote_config import REMOTE_URL, REMOTE_URL_WITH_TOKEN
     current = config.BASE_DIR
     for _ in range(10):
         if os.path.exists(os.path.join(current, '.git')):
@@ -202,7 +201,7 @@ def _find_remote_code_by_fingerprint(fingerprint):
         tmp_dir = tempfile.mkdtemp(prefix='liaoran_act_react_')
 
         result = subprocess.run(
-            ['git', 'clone', '--depth=1', '--branch', config.ACTIVATION_BRANCH,
+            ['git', 'clone', '--depth=1', '--branch=activation',
              '--single-branch', REMOTE_URL_WITH_TOKEN, tmp_dir],
             capture_output=True, text=True, timeout=30,
         )
@@ -347,15 +346,19 @@ def _mark_code_used_remote(code, fingerprint, device_name, activated_at):
         # 提交并推送
         subprocess.run(['git', 'add', '.'], cwd=tmp_dir,
                        capture_output=True, check=True, timeout=5)
-        subprocess.run(
-            ['git', 'commit', '-m', f'[auto] 标记 {code} 已使用 ({device_name})'],
-            cwd=tmp_dir, capture_output=True, check=True, timeout=5,
-            env={**os.environ, 'GIT_AUTHOR_NAME': 'Liaoran Bot',
-                 'GIT_AUTHOR_EMAIL': 'bot@liaoran.com',
-                 'GIT_COMMITTER_NAME': 'Liaoran Bot',
-                 'GIT_COMMITTER_EMAIL': 'bot@liaoran.com'}
-        )
-        subprocess.run(['git', 'push', '--force'], cwd=tmp_dir,
+        # 先检查是否有变更需要提交，避免无变更时 commit 报错
+        status = subprocess.run(['git', 'status', '--porcelain'], cwd=tmp_dir,
+                               capture_output=True, text=True, timeout=5)
+        if status.stdout.strip():
+            subprocess.run(
+                ['git', 'commit', '-m', f'[auto] 标记 {code} 已使用 ({device_name})'],
+                cwd=tmp_dir, capture_output=True, check=True, timeout=5,
+                env={**os.environ, 'GIT_AUTHOR_NAME': 'Liaoran Bot',
+                     'GIT_AUTHOR_EMAIL': 'bot@liaoran.com',
+                     'GIT_COMMITTER_NAME': 'Liaoran Bot',
+                     'GIT_COMMITTER_EMAIL': 'bot@liaoran.com'}
+            )
+        subprocess.run(['git', 'push'], cwd=tmp_dir,
                        capture_output=True, check=True, timeout=15)
 
         logger.info(f"[激活] 远程标记 {code} 已使用成功")
@@ -450,7 +453,6 @@ def check_trial_expired() -> tuple:
     if not expires_at:
         return False, ''
     try:
-        from datetime import datetime
         expire_dt = datetime.fromisoformat(expires_at)
         if datetime.now() >= expire_dt:
             return True, '试用已过期，请购买正式版激活码'

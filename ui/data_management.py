@@ -10,6 +10,7 @@
 
 import sys
 import os
+import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PyQt6.QtWidgets import (
@@ -437,20 +438,20 @@ class DataManagementScreen(QWidget):
             exam_id = self.db.add_exam(exam_name, '', grade)
             structure = self.excel_reader.auto_detect_table(df)
 
-            import pandas as pd
             for _, row in df.iterrows():
-                student_name = row[structure['name_column']]
+                student_name = row.get(structure.get('name_column', ''))
                 if pd.isna(student_name):
                     continue
 
-                class_id = self.db.add_class(f'{grade}班', grade)
+                grade_val = grade or ''
+                class_id = self.db.add_class(f'{grade_val}班' if grade_val else '默认班级', grade)
                 student_id = self.db.add_student(str(student_name), class_id)
 
-                for subject in structure['score_columns']:
+                for subject in structure.get('score_columns', []):
                     if subject == '总分':
                         continue
-                    score = row[subject]
-                    if not pd.isna(score):
+                    score = row.get(subject)
+                    if score is not None and not pd.isna(score):
                         subject_id = self.db.add_subject(subject)
                         self.db.add_score(student_id, exam_id, subject_id, float(score))
 

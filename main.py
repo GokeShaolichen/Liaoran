@@ -12,7 +12,6 @@
 
 import sys
 import os
-from datetime import datetime
 
 # ============================================================
 # 1. 配置导入容错
@@ -70,7 +69,6 @@ DatabaseManager = None
 
 try:
     from data.database import DatabaseManager
-    _DB_IMPORT_OK = True
 except ImportError:
     print("[提示] 数据库模块不可用（pandas/openpyxl未安装）")
 except Exception as e:

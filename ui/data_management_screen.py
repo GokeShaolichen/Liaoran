@@ -162,7 +162,7 @@ class DataManagementScreen(QWidget):
         return table
 
     def _load_all_data(self):
-        """异步加载所有数据，避免阻塞 UI"""
+        """加载所有数据。注意：QTimer.singleShot(0) 可让等待光标先显示，但实际加载仍阻塞UI主线程"""
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         QTimer.singleShot(0, self._do_load_all_data)
 

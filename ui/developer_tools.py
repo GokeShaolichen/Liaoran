@@ -776,7 +776,8 @@ class DeveloperToolsScreen(QWidget):
             tables = ['classes', 'students', 'scores', 'exams', 'subjects', 'chart_configs']
 
             info_lines = []
-            with sqlite3.connect(config.DATABASE_PATH) as conn:
+            conn = self.db.get_connection()
+            try:
                 cursor = conn.cursor()
                 for table in tables:
                     try:
@@ -791,6 +792,8 @@ class DeveloperToolsScreen(QWidget):
                         info_lines.append(line)
                     except Exception:
                         info_lines.append(f'{table}：表不存在或错误')
+            finally:
+                conn.close()
 
             info_lines.append('')
             info_lines.append(f'数据库文件：{config.DATABASE_PATH}')
@@ -877,15 +880,17 @@ class DeveloperToolsScreen(QWidget):
 
             # 3. 清空所有表数据（保留表结构），但跳过日志相关操作
             tables = ['scores', 'students', 'classes', 'exams', 'subjects', 'chart_configs', 'exam_params']
-            conn = sqlite3.connect(config.DATABASE_PATH)
-            cursor = conn.cursor()
-            for table in tables:
-                try:
-                    cursor.execute(f'DELETE FROM {table}')
-                except Exception:
-                    pass
-            conn.commit()
-            conn.close()
+            conn = self.db.get_connection()
+            try:
+                cursor = conn.cursor()
+                for table in tables:
+                    try:
+                        cursor.execute(f'DELETE FROM {table}')
+                    except Exception:
+                        pass
+                conn.commit()
+            finally:
+                conn.close()
 
             self.logger.info('恢复出厂设置：所有数据已清空，配置已恢复为默认值')
             QMessageBox.information(self, '成功', '已恢复出厂设置，所有数据已清空')

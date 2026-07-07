@@ -364,15 +364,13 @@ class OllamaManager:
                 tf.extractall(self.ollama_install_dir)
         elif path.endswith('.tar.zst'):
             # zstd格式，尝试用zstd命令解压
-            import shutil as sh
-            if sh.which('zstd') is None:
+            if shutil.which('zstd') is None:
                 print("错误：未找到zstd命令，无法解压.tar.zst文件")
                 # 尝试用tar命令（部分系统tar支持zstd）
                 subprocess.run(['tar', '--zstd', '-xf', path, '-C', str(self.ollama_install_dir)],
                        check=False, capture_output=True)
             else:
-                import subprocess as sp
-                sp.run(['zstd', '-d', path, '-o', str(self.ollama_install_dir / 'ollama')],
+                subprocess.run(['zstd', '-d', path, '-o', str(self.ollama_install_dir / 'ollama')],
                        check=False, capture_output=True)
         else:
             shutil.move(path, str(self.ollama_bin))

@@ -9,6 +9,7 @@ import os
 import threading
 import tempfile
 import shutil
+import fnmatch
 
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -169,7 +170,8 @@ except Exception:
 
 from activation_manager import (
     generate_codes, generate_custom_code, load_all_codes, get_code, set_active,
-    delete_code, CODES_DIR, assign_trial_code, get_available_trial_count
+    delete_code, CODES_DIR, assign_trial_code, get_available_trial_count,
+    generate_trial_codes
 )
 from git_sync import push_codes, pull_codes, _git_run, REMOTE_URL_WITH_TOKEN, BRANCH_NAME
 
@@ -551,8 +553,8 @@ class DevToolkitWindow(QMainWindow):
                         self._not_pushed = local_codes - remote_codes
             finally:
                 shutil.rmtree(tmp_dir, ignore_errors=True)
-        except Exception:
-            pass
+        except Exception as e:
+            self.logger.warning(f"同步检查失败（不影响本地使用）: {e}")
 
     def _refresh_table(self, filter_text=None, filter_type=None):
         """刷新表格数据"""
@@ -613,7 +615,6 @@ class DevToolkitWindow(QMainWindow):
         if filter_text:
             filter_text = filter_text.strip().upper()
             if filter_text:
-                import fnmatch
                 # 有通配符用 fnmatch，否则用子串匹配（兼容原有行为）
                 if '*' in filter_text or '?' in filter_text:
                     filtered = [
@@ -970,7 +971,6 @@ class DevToolkitWindow(QMainWindow):
             count = dialog.spin_count.value()
             description = dialog._desc_input.text().strip() or "30天试用"
             try:
-                from dev_toolkit.activation_manager import generate_trial_codes
                 new_codes = generate_trial_codes(count, description=description)
                 if new_codes:
                     for code in new_codes:
@@ -1024,7 +1024,6 @@ class DevToolkitWindow(QMainWindow):
         )
         if reply == QMessageBox.StandardButton.Yes:
             try:
-                from dev_toolkit.activation_manager import set_active
                 if set_active(code, False):
                     self._load_all_codes()
                     self._refresh_table()

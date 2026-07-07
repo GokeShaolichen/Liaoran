@@ -260,24 +260,26 @@ class DatabaseManager:
     def add_exam(self, name, date, grade=None, params=None):
         """添加考试（含参数）"""
         conn = self.get_connection()
-        cursor = conn.cursor()
+        try:
+            cursor = conn.cursor()
 
-        cursor.execute('INSERT INTO exams (name, date, grade) VALUES (?, ?, ?)', (name, date, grade))
-        exam_id = cursor.lastrowid
+            cursor.execute('INSERT INTO exams (name, date, grade) VALUES (?, ?, ?)', (name, date, grade))
+            exam_id = cursor.lastrowid
 
-        if params:
-            cursor.execute('''
-                INSERT OR REPLACE INTO exam_params
-                (exam_id, a_line, b_line, c_line, full_score, ranking_method, score_precision, description, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ''', (exam_id, params.get('a_line', 90), params.get('b_line', 75),
-                  params.get('c_line', 60), params.get('full_score', 100),
-                  params.get('ranking_method', 'standard'), params.get('score_precision', 0),
-                  params.get('description', ''), datetime.now().strftime('%Y-%m-%d %H:%M:%S')))
+            if params:
+                cursor.execute('''
+                    INSERT OR REPLACE INTO exam_params
+                    (exam_id, a_line, b_line, c_line, full_score, ranking_method, score_precision, description, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ''', (exam_id, params.get('a_line', 90), params.get('b_line', 75),
+                      params.get('c_line', 60), params.get('full_score', 100),
+                      params.get('ranking_method', 'standard'), params.get('score_precision', 0),
+                      params.get('description', ''), datetime.now().strftime('%Y-%m-%d %H:%M:%S')))
 
-        conn.commit()
-        conn.close()
-        return exam_id
+            conn.commit()
+            return exam_id
+        finally:
+            conn.close()
 
     def get_exam(self, exam_id, include_params=False):
         """获取考试信息"""

@@ -108,8 +108,13 @@ class SecurityManager:
     def sanitize_input(self, user_input):
         """清理用户输入，防止注入攻击"""
         if isinstance(user_input, str):
-            dangerous_chars = ['<', '>', '"', "'", ';', '--', '/*', '*/', 'xp_', 'sp_', 'exec', 'execute']
-            for char in dangerous_chars:
+            # 先处理多字符危险模式（在单字符替换之前）
+            multi_char_patterns = ['--', '/*', '*/', 'xp_', 'sp_', 'exec', 'execute']
+            for pattern in multi_char_patterns:
+                user_input = user_input.replace(pattern, '')
+            # 再处理单字符
+            single_chars = ['<', '>', '"', "'", ';']
+            for char in single_chars:
                 user_input = user_input.replace(char, '')
         return user_input
 
@@ -273,11 +278,11 @@ class DeveloperTools:
     
     def __init__(self):
         self.security = SecurityManager()
+        self._developer_hash = self.security.hash_password(config.DEVELOPER_PASSWORD)
     
     def verify_developer(self, password):
         """验证开发者密码"""
-        return self.security.verify_password(password, 
-            self.security.hash_password(config.DEVELOPER_PASSWORD))
+        return self.security.verify_password(password, self._developer_hash)
     
     def get_protected_constants(self):
         """获取受保护的常量列表"""

@@ -13,7 +13,6 @@ import os
 import json
 from datetime import datetime
 import shutil
-from typing import List, Dict
 
 import config
 
@@ -157,7 +156,7 @@ class ExportHelper:
                             cell_class = 'high-score'
                         elif score < 60:
                             cell_class = 'low-score'
-                    except:
+                    except Exception:
                         pass
 
                 html += f'                <td class="{cell_class}">{value}</td>\n'

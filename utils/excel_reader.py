@@ -9,7 +9,6 @@ Excel读取模块 - 处理Excel文件读取和表格识别
 
 import os
 import pandas as pd
-import re
 
 import config
 

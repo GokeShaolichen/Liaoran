@@ -975,7 +975,7 @@ class ChartGenerator:
             label_opts=opts.LabelOpts(is_show=True, position="top")
         )
         # 动态计算Y轴最大值
-        all_scores = current_scores + target_scores
+        all_scores = actual_scores + target_scores
         y_max = max(all_scores) * 1.1 if all_scores else 100
         line.set_global_opts(
             title_opts=opts.TitleOpts(title=title, subtitle="实线为实际成绩，红色虚线为目标成绩"),

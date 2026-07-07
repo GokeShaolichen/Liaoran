@@ -126,15 +126,17 @@ class LogUploader:
             logger.warning(f"[日志上传] 克隆日志仓库失败: {e}")
             # 回退：初始化空仓库
             os.makedirs(log_repo_dir, exist_ok=True)
-            import dulwich.porcelain as porcelain
-            porcelain.init(log_repo_dir)
-            readme = os.path.join(log_repo_dir, 'README.md')
-            with open(readme, 'w', encoding='utf-8') as f:
-                f.write('# Liaoran 日志仓库\n\n自动上传的运行日志\n')
-            porcelain.add(log_repo_dir, paths=['README.md'])
-            porcelain.commit(log_repo_dir, message='初始化日志仓库',
-                            author='Liaoran Bot <bot@liaoran.com>',
-                            committer='Liaoran Bot <bot@liaoran.com>')
+            try:
+                porcelain.init(log_repo_dir)
+                readme = os.path.join(log_repo_dir, 'README.md')
+                with open(readme, 'w', encoding='utf-8') as f:
+                    f.write('# Liaoran 日志仓库\n\n自动上传的运行日志\n')
+                porcelain.add(log_repo_dir, paths=['README.md'])
+                porcelain.commit(log_repo_dir, message='初始化日志仓库',
+                                author='Liaoran Bot <bot@liaoran.com>',
+                                committer='Liaoran Bot <bot@liaoran.com>')
+            except Exception as init_err:
+                logger.warning(f"[日志上传] 初始化空仓库失败: {init_err}")
             return log_repo_dir
 
     def upload_logs(self):
@@ -219,18 +221,6 @@ class LogUploader:
         except Exception as e:
             logger.error(f"[日志上传] Git 操作失败: {e}")
             return False
-
-    def _find_repo_root(self):
-        """从当前目录向上查找 Git 仓库根目录"""
-        current = config.BASE_DIR
-        for _ in range(10):
-            if os.path.exists(os.path.join(current, '.git')):
-                return current
-            parent = os.path.dirname(current)
-            if parent == current:
-                break
-            current = parent
-        return None
 
     def _collect_log_files(self):
         """收集需要上传的日志文件"""

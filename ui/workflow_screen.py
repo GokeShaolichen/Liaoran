@@ -13,6 +13,8 @@ import os
 import sys
 import shutil
 import math
+import re as _re_module
+import statistics
 import pandas as pd
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -92,6 +94,7 @@ class GenerationWorker(QThread):
         self._progress_lock = threading.Lock()
         self._completed = 0
         self._total_tasks = 0
+        self._STUDENT_CHART_COUNT = 20  # 每个学生生成的图表数量（与 chart_funcs 列表长度保持同步）
 
     def _update_progress(self, increment, status_msg=None):
         """线程安全的进度更新"""
@@ -167,9 +170,9 @@ class GenerationWorker(QThread):
                 [subj_all_scores.get(subjects[0], [vals[0]] if vals else [])] if subjects else [], p,
                 max_score=self.subject_max_scores.get(subjects[0], 100) if subjects else 100) if subjects else None),
             ('散点图', lambda p: self.chart_gen.generate_teacher_scatter(
-                [student_name], [sum(score_rates)], {**p, '学生': student_name, '科目': '总分得分率'}
+                [student_name], [sum(score_rates)], p
             )),
-            ('仪表盘', lambda p: self.chart_gen.generate_teacher_gauge(sum(vals) / len(vals) if vals else 0, p)),
+            ('仪表盘', lambda p: self.chart_gen.generate_teacher_gauge(sum(vals) / max(len(vals), 1) if vals else 0, p)),
             ('ABC饼图', lambda p: self._gen_student_abc_pie(subjects, vals, p)),
             ('横向柱状图', lambda p: self.chart_gen.generate_teacher_bar_h(subjects, vals, p, max_score=all_subjects_max)),
             ('趋势图', lambda p: self._gen_student_trend(student_name, vals, history_scores, history_exam, p) if history_scores else None),
@@ -335,12 +338,11 @@ class GenerationWorker(QThread):
             feedback, error = self.ai_module.generate_student_feedback(student_data, class_avg, history_data)
             if feedback:
                 # 去除重复的 markdown 标题
-                import re
                 lines = feedback.split('\n')
                 seen_titles = set()
                 deduped = []
                 for line in lines:
-                    if re.match(r'^#+\s+', line):
+                    if _re_module.match(r'^#+\s+', line):
                         if line in seen_titles:
                             continue
                         seen_titles.add(line)
@@ -416,9 +418,9 @@ class GenerationWorker(QThread):
             # 计算总任务数
             available_charts = self._get_available_charts()
             n_students = len(students)
-            # 每个学生: 20张图表 + 1份AI评价 = 21
+            # 每个学生: _STUDENT_CHART_COUNT 张图表 + 1份AI评价
             # 班级: 图表数 + 1份报告 + 1份班级AI = charts + 2
-            self._total_tasks = n_students * 21 + len(available_charts) + 2
+            self._total_tasks = n_students * (self._STUDENT_CHART_COUNT + 1) + len(available_charts) + 2
             self._completed = 0
 
             # ===== 阶段1: 多线程逐学生生成图表 =====
@@ -743,7 +745,7 @@ class GenerationWorker(QThread):
                     rank_values.append(50)
             values = rank_values
         else:
-            values = [subj_scores[s] / subj_counts[s] for s in subjects]
+            values = [subj_scores[s] / max(subj_counts[s], 1) for s in subjects]
 
         if subjects and values:
             return self.chart_gen.generate_teacher_radar_fill(subjects, values, params)
@@ -758,7 +760,7 @@ class GenerationWorker(QThread):
             subj_scores[subj] = subj_scores.get(subj, 0) + s.get('score', 0)
             subj_counts[subj] = subj_counts.get(subj, 0) + 1
         subjects = list(subj_scores.keys())[:8]
-        avgs = [subj_scores[s] / subj_counts[s] for s in subjects]
+        avgs = [subj_scores[s] / max(subj_counts[s], 1) for s in subjects]
         if subjects and avgs:
             return self.chart_gen.generate_teacher_bar_group(subjects, [avgs], ['平均分'], params)
         return None
@@ -844,7 +846,7 @@ class GenerationWorker(QThread):
             for i, subj in enumerate(subjects):
                 for j, score in enumerate(subj_scores[subj][:20]):
                     data.append([i, j, score])
-            y_labels = [f"学生{i+1}" for i in range(min(20, max(len(subj_scores[s]) for s in subjects)))]
+            y_labels = [f"学生{i+1}" for i in range(min(20, max((len(subj_scores.get(s, [])) for s in subjects), 1)))]
             return self.chart_gen.generate_teacher_heatmap(data, subjects, y_labels, params)
         return None
 
@@ -1196,7 +1198,7 @@ class GenerationWorker(QThread):
         # 计算各科平均分
         subj_avgs = {}
         for subj in subj_scores:
-            subj_avgs[subj] = round(subj_scores[subj] / subj_counts[subj], 2)
+            subj_avgs[subj] = round(subj_scores[subj] / max(subj_counts[subj], 1), 2)
 
         report_data = {
             'name': class_info.get('name', '班级') if class_info else '班级',
@@ -1218,7 +1220,6 @@ class GenerationWorker(QThread):
             for subj in subj_avgs:
                 vals = [s.get('score', 0) for s in scores if s.get('subject_name', '未知') == subj]
                 if vals:
-                    import statistics
                     mean_val = statistics.mean(vals)
                     median_val = statistics.median(vals)
                     stdev_val = statistics.stdev(vals) if len(vals) > 1 else 0
@@ -2755,9 +2756,10 @@ class WorkflowScreen(QWidget):
         """如果Ollama由本程序启动，关闭它"""
         try:
             from ai.ollama_manager import ollama_manager
-            if ollama_manager.is_running():
-                ollama_manager.stop_ollama()
-                self._on_generation_log('[系统] 生成完成，已关闭Ollama进程')
+            if hasattr(ollama_manager, '_self_started') and ollama_manager._self_started:
+                if ollama_manager.is_running():
+                    ollama_manager.stop_ollama()
+                    self._on_generation_log('[系统] 生成完成，已关闭Ollama进程')
         except Exception:
             pass
 
@@ -3087,11 +3089,12 @@ class WorkflowScreen(QWidget):
         """关闭时停止工作线程和Ollama进程"""
         if self.worker and self.worker.isRunning():
             self.worker.stop()
-        # 停止Ollama后台进程
+        # 停止Ollama后台进程（仅当由本程序启动时）
         try:
             from ai.ollama_manager import ollama_manager
-            if ollama_manager.is_running():
-                ollama_manager.stop_ollama()
+            if hasattr(ollama_manager, '_self_started') and ollama_manager._self_started:
+                if ollama_manager.is_running():
+                    ollama_manager.stop_ollama()
         except Exception:
             pass
         event.accept()

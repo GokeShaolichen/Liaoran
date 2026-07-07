@@ -108,30 +108,31 @@ def _init_and_run(app, splash):
         window.closeEvent = _on_main_window_close
         # 屏幕自适应窗口大小（70%屏幕，更紧凑）
         screen = QApplication.primaryScreen()
-        geo = screen.availableGeometry()
-        win_w = min(int(geo.width() * 0.70), 960)
-        win_h = min(int(geo.height() * 0.70), 640)
-        window.resize(win_w, win_h)
-        # 居中显示
-        window.move(
-            geo.x() + (geo.width() - win_w) // 2,
-            geo.y() + (geo.height() - win_h) // 2
-        )
+        if screen is not None:
+            geo = screen.availableGeometry()
+            win_w = min(int(geo.width() * 0.70), 960)
+            win_h = min(int(geo.height() * 0.70), 640)
+            window.resize(win_w, win_h)
+            # 居中显示
+            window.move(
+                geo.x() + (geo.width() - win_w) // 2,
+                geo.y() + (geo.height() - win_h) // 2
+            )
+        else:
+            window.resize(960, 640)
 
         # 数据库初始化
-        db = None
         try:
             from data.database import DatabaseManager
-            db = DatabaseManager()
+            DatabaseManager()
         except Exception as e:
             print(f"[警告] 数据库初始化失败: {e}")
             traceback.print_exc()
 
         # AI 模块初始化
-        ai = None
         try:
             from ai.ai_module import SmartAIModule
-            ai = SmartAIModule()
+            SmartAIModule()
         except Exception as e:
             print(f"[警告] AI模块初始化失败: {e}")
             traceback.print_exc()
@@ -310,7 +311,7 @@ def _init_and_run(app, splash):
                     layout.addLayout(btn_row)
 
                     result = {'action': None}
-                    worker = None
+                    worker = [None]  # 用列表包裹以便在嵌套函数中修改
 
                     def on_result_ready(success, msg):
                         progress_bar.hide()
@@ -325,8 +326,18 @@ def _init_and_run(app, splash):
                         else:
                             QMessageBox.warning(dialog, '失败', msg)
 
+                    def _cleanup_old_worker():
+                        """清理旧的 worker 线程"""
+                        if worker[0] is not None:
+                            try:
+                                if worker[0].isRunning():
+                                    worker[0].quit()
+                                    worker[0].wait(2000)
+                            except Exception:
+                                pass
+
                     def do_activate():
-                        nonlocal worker
+                        _cleanup_old_worker()
                         code = code_input.text().strip().upper()
                         if not code:
                             QMessageBox.warning(dialog, '提示', '请输入激活码')
@@ -336,20 +347,22 @@ def _init_and_run(app, splash):
                         reactivate_btn.setEnabled(False)
                         cancel_btn.setEnabled(False)
                         status_label.setText('正在验证...')
-                        worker = ActivationWorker(code=code)
-                        worker.result_ready.connect(on_result_ready)
-                        worker.start()
+                        w = ActivationWorker(code=code)
+                        worker[0] = w
+                        w.result_ready.connect(on_result_ready)
+                        w.start()
 
                     def do_reactivate():
-                        nonlocal worker
+                        _cleanup_old_worker()
                         progress_bar.show()
                         activate_btn.setEnabled(False)
                         reactivate_btn.setEnabled(False)
                         cancel_btn.setEnabled(False)
                         status_label.setText('正在验证...')
-                        worker = ActivationWorker(is_reactivate=True)
-                        worker.result_ready.connect(on_result_ready)
-                        worker.start()
+                        w = ActivationWorker(is_reactivate=True)
+                        worker[0] = w
+                        w.result_ready.connect(on_result_ready)
+                        w.start()
 
                     # F12 进入开发者模式（激活对话框中也支持）
                     def _dialog_key(event):

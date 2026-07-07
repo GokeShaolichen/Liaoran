@@ -10,6 +10,7 @@
 import logging
 import logging.handlers
 import os
+import threading
 from datetime import datetime
 import json
 
@@ -22,11 +23,13 @@ class Logger:
     日志保存在项目根目录 logs/ 下，只增不减，超过10MB自动备份
     """
     _instance = None
+    _lock = threading.Lock()
 
     def __new__(cls):
-        if cls._instance is None:
-            cls._instance = super(Logger, cls).__new__(cls)
-            cls._instance._init_logger()
+        with cls._lock:
+            if cls._instance is None:
+                cls._instance = super(Logger, cls).__new__(cls)
+                cls._instance._init_logger()
         return cls._instance
 
     def _init_logger(self):

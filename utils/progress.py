@@ -115,33 +115,32 @@ class AnimationManager:
     @staticmethod
     def fade_in(duration=0.3):
         """淡入动画"""
-        # TODO: 未使用，需要重构 - 字典中有重复键
-        return {"opacity": 0, "duration": duration, "opacity": 1}
+        # TODO: 未使用，需要重构为实际动画实现
+        return {"opacity_start": 0, "opacity_end": 1, "duration": duration}
 
     @staticmethod
     def fade_out(duration=0.3):
         """淡出动画"""
-        # TODO: 未使用，需要重构 - 字典中有重复键
-        return {"opacity": 1, "duration": duration, "opacity": 0}
+        # TODO: 未使用，需要重构为实际动画实现
+        return {"opacity_start": 1, "opacity_end": 0, "duration": duration}
 
     @staticmethod
     def slide_left(duration=0.3):
         """左滑动画"""
-        # TODO: 未使用，需要重构 - 字典中有重复键
-        return {"x": 1, "duration": duration, "x": 0}
+        # TODO: 未使用，需要重构为实际动画实现
+        return {"x_start": 1, "x_end": 0, "duration": duration}
 
     @staticmethod
     def slide_right(duration=0.3):
         """右滑动画"""
-        # TODO: 未使用，需要重构 - 字典中有重复键
-        return {"x": -1, "duration": duration, "x": 0}
+        # TODO: 未使用，需要重构为实际动画实现
+        return {"x_start": -1, "x_end": 0, "duration": duration}
 
     @staticmethod
     def bounce(duration=0.5):
         """弹跳动画"""
-        # TODO: 未使用，需要重构 - 字典中有重复键
-        return {"scale": 0.8, "duration": duration / 3, "scale": 1.1,
-                "duration": duration / 3, "scale": 1, "duration": duration / 3}
+        # TODO: 未使用，需要重构为实际动画实现
+        return {"scale_start": 0.8, "scale_end": 1, "duration": duration}
 
 
 class LoadingAnimation:

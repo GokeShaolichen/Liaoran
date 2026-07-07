@@ -74,8 +74,11 @@ class ReportGenerator:
         avg_score = sum(scores.values()) / len(scores)
         f.write(f"  个人平均分：{avg_score:.2f}分\n")
         sorted_scores = sorted(scores.items(), key=lambda x: x[1], reverse=True)
-        f.write(f"  优势科目：{sorted_scores[0][0]}（{sorted_scores[0][1]:.2f}分）\n")
-        f.write(f"  薄弱科目：{sorted_scores[-1][0]}（{sorted_scores[-1][1]:.2f}分）\n")
+        if len(sorted_scores) >= 2:
+            f.write(f"  优势科目：{sorted_scores[0][0]}（{sorted_scores[0][1]:.2f}分）\n")
+            f.write(f"  薄弱科目：{sorted_scores[-1][0]}（{sorted_scores[-1][1]:.2f}分）\n")
+        else:
+            f.write(f"  科目：{sorted_scores[0][0]}（{sorted_scores[0][1]:.2f}分）\n")
         f.write("\n【学习建议】\n")
         f.write("-" * 60 + "\n")
         f.write("  1. 保持优势科目的学习节奏，争取更大突破\n")
@@ -445,8 +448,11 @@ class ReportGenerator:
                 avg_score = sum(scores.values()) / len(scores)
                 sorted_scores = sorted(scores.items(), key=lambda x: x[1], reverse=True)
                 doc.add_paragraph(f'个人平均分：{avg_score:.2f}分')
-                doc.add_paragraph(f'优势科目：{sorted_scores[0][0]}（{sorted_scores[0][1]:.2f}分）')
-                doc.add_paragraph(f'薄弱科目：{sorted_scores[-1][0]}（{sorted_scores[-1][1]:.2f}分）')
+                if len(sorted_scores) >= 2:
+                    doc.add_paragraph(f'优势科目：{sorted_scores[0][0]}（{sorted_scores[0][1]:.2f}分）')
+                    doc.add_paragraph(f'薄弱科目：{sorted_scores[-1][0]}（{sorted_scores[-1][1]:.2f}分）')
+                else:
+                    doc.add_paragraph(f'科目：{sorted_scores[0][0]}（{sorted_scores[0][1]:.2f}分）')
             doc.add_heading('学习建议', level=1)
             doc.add_paragraph('1. 保持优势科目的学习节奏，争取更大突破')
             doc.add_paragraph('2. 针对薄弱科目制定专项提升计划')
