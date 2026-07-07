@@ -314,7 +314,7 @@ class DevToolkitWindow(QMainWindow):
         search_layout.addWidget(search_label)
 
         self._search_input = QLineEdit()
-        self._search_input.setPlaceholderText("输入激活码搜索...")
+        self._search_input.setPlaceholderText("搜索(激活码/指纹/设备名), 支持 *? 通配符")
         self._search_input.setFixedHeight(36)
         self._search_input.textChanged.connect(self._on_search)
         self._search_input.setStyleSheet(f"""
@@ -609,19 +609,32 @@ class DevToolkitWindow(QMainWindow):
         else:
             filtered = list(self._current_codes)
 
-        # 文本搜索过滤
+        # 文本搜索过滤（支持通配符: * 表示多字符，? 表示单字符）
         if filter_text:
             filter_text = filter_text.strip().upper()
             if filter_text:
-                filtered = [
-                    c for c in filtered
-                    if isinstance(c, dict)
-                    and (
-                        filter_text in (c.get('code') or '').upper()
-                        or filter_text in (c.get('device_name') or '').upper()
-                        or filter_text in (c.get('device_fingerprint') or '').upper()
-                    )
-                ]
+                import fnmatch
+                # 有通配符用 fnmatch，否则用子串匹配（兼容原有行为）
+                if '*' in filter_text or '?' in filter_text:
+                    filtered = [
+                        c for c in filtered
+                        if isinstance(c, dict)
+                        and (
+                            fnmatch.fnmatch((c.get('code') or '').upper(), filter_text)
+                            or fnmatch.fnmatch((c.get('device_name') or '').upper(), filter_text)
+                            or fnmatch.fnmatch((c.get('device_fingerprint') or '').upper(), filter_text)
+                        )
+                    ]
+                else:
+                    filtered = [
+                        c for c in filtered
+                        if isinstance(c, dict)
+                        and (
+                            filter_text in (c.get('code') or '').upper()
+                            or filter_text in (c.get('device_name') or '').upper()
+                            or filter_text in (c.get('device_fingerprint') or '').upper()
+                        )
+                    ]
 
         self._table.setRowCount(len(filtered))
         self._displayed_codes = filtered
@@ -933,9 +946,7 @@ class DevToolkitWindow(QMainWindow):
     def _on_clear_search(self):
         """清除搜索"""
         self._search_input.clear()
-        self._filter_combo.setCurrentIndex(0)
-        self._filter_type = "all"
-        self._refresh_table(filter_type="all")
+        self._refresh_table(self._search_input.text(), self._filter_type)
 
     def _on_filter_changed(self, index):
         """筛选条件变更"""
@@ -1444,6 +1455,7 @@ class DetailDialog(QDialog):
             ("设备名称", self.code_data.get('device_name') or '(无)'),
             ("使用时间", self.code_data.get('used_at') or '(无)'),
             ("激活时间", self.code_data.get('activated_at') or '(无)'),
+            ("剩余时长", self.code_data.get('expires_at') or '(永久)'),
             ("创建时间", self.code_data.get('created') or '(无)'),
         ]
 
@@ -1483,6 +1495,11 @@ class DetailDialog(QDialog):
             elif label_text == "是否已使用":
                 if "是" in str(value_text):
                     val.setStyleSheet(f"color: {WARNING}; background: transparent;")
+            elif label_text == "剩余时长":
+                if "永久" in str(value_text):
+                    val.setStyleSheet(f"color: {SUCCESS}; background: transparent;")
+                else:
+                    val.setStyleSheet(f"color: {ERROR}; background: transparent;")
 
             row.addWidget(val, 1)
             info_layout.addLayout(row)
@@ -1572,8 +1589,8 @@ class LogRepoDialog(QDialog):
 
         # 分支列表表格
         self._branch_table = QTableWidget()
-        self._branch_table.setColumnCount(3)
-        self._branch_table.setHorizontalHeaderLabels(["分支名", "最新提交", "日志文件数"])
+        self._branch_table.setColumnCount(4)
+        self._branch_table.setHorizontalHeaderLabels(["分支名", "类型", "关联信息", "日志文件数"])
         self._branch_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._branch_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._branch_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -1604,8 +1621,9 @@ class LogRepoDialog(QDialog):
         """)
         header = self._branch_table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         layout.addWidget(self._branch_table, 1)
 
         # 日志内容预览
@@ -1680,19 +1698,38 @@ class LogRepoDialog(QDialog):
             # 更新表格
             self._branch_table.setRowCount(len(self._branches))
             for row, branch in enumerate(self._branches):
-                item = QTableWidgetItem(branch['name'])
+                name = branch['name']
+                item = QTableWidgetItem(name)
                 item.setForeground(QColor(TEXT_PRIMARY))
                 self._branch_table.setItem(row, 0, item)
 
-                item = QTableWidgetItem(branch['sha'])
-                item.setForeground(QColor(TEXT_SECONDARY))
+                # 类型列
+                if name.startswith('code_'):
+                    type_text = "激活码"
+                    type_color = SUCCESS
+                    info = name[5:]  # 去掉 code_ 前缀
+                elif name.startswith('device_'):
+                    type_text = "设备"
+                    type_color = WARNING
+                    info = name[7:]  # 去掉 device_ 前缀
+                else:
+                    type_text = "其他"
+                    type_color = TEXT_MUTED
+                    info = name
+
+                item = QTableWidgetItem(type_text)
+                item.setForeground(QColor(type_color))
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self._branch_table.setItem(row, 1, item)
+
+                item = QTableWidgetItem(info)
+                item.setForeground(QColor(TEXT_PRIMARY))
+                self._branch_table.setItem(row, 2, item)
 
                 item = QTableWidgetItem(str(branch['log_count']))
                 item.setForeground(QColor(TEXT_SECONDARY))
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                self._branch_table.setItem(row, 2, item)
+                self._branch_table.setItem(row, 3, item)
 
             if not self._branches:
                 self._log_preview.setPlainText("暂无分支数据")
