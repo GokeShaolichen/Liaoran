@@ -1,0 +1,407 @@
+================================================================================
+                    PART I: END USER LICENSE AGREEMENT
+================================================================================
+
+END USER LICENSE AGREEMENT
+
+Copyright (c) 2024-2026 GokeShaolichen Liaoran Grade Analysis System Project
+
+IMPORTANT: PLEASE READ THIS AGREEMENT CAREFULLY BEFORE USING THIS SOFTWARE.
+
+1. ACCEPTANCE OF TERMS
+By using this software, you agree to be bound by the terms of this agreement.
+If you do not agree to these terms, do not use this software.
+
+2. DISCLAIMER OF WARRANTIES
+This software is provided "AS IS" without warranty of any kind, either express
+or implied, including but not limited to the warranties of merchantability,
+fitness for a particular purpose, and non-infringement.
+
+The developers and copyright holders of this software shall NOT be held liable
+for any damages or losses arising from:
+- Software malfunction, errors, or data loss
+- Data breaches or information leaks
+- Inaccurate analysis results
+- System crashes or compatibility issues
+- Any indirect, incidental, special, or consequential damages
+- Loss of profits, data, or business opportunities
+
+You acknowledge that:
+- This software is provided for reference and educational purposes only
+- Analysis results should be verified by qualified professionals
+- You are responsible for backing up your own data
+- You should not rely solely on this software for critical decision-making
+
+3. USER RESPONSIBILITIES
+- You are solely responsible for:
+  * Backing up your data before using this software
+  * Ensuring the accuracy of imported data
+  * Verifying analysis results
+  * Maintaining appropriate data security measures
+  * Compliance with applicable laws and regulations
+
+4. DATA SECURITY
+- This software stores data locally on your device
+- We are NOT responsible for any data breaches, leaks, or unauthorized access
+- You are responsible for implementing appropriate security measures
+- Sensitive data should be handled in accordance with applicable privacy laws
+
+5. LIMITATION OF LIABILITY
+IN NO EVENT SHALL THE DEVELOPERS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGE, OR LOSS, INCLUDING BUT NOT LIMITED TO:
+- Direct or indirect damages
+- Loss of data or information
+- Business interruption
+- Financial losses
+- Reputational damage
+
+6. USE RESTRICTIONS
+- This software is intended for legitimate educational and analytical purposes
+- You may not use this software for any illegal activities
+- You may not attempt to reverse engineer or circumvent security features
+
+7. SUPPORT AND UPDATES
+- This software is provided without any guarantee of support or updates
+- Future updates may modify features or functionality without notice
+
+8. TERMINATION
+This agreement remains in effect until terminated. Your rights under this
+agreement terminate automatically if you fail to comply with any of its terms.
+
+9. GOVERNING LAW
+This agreement shall be governed by applicable laws. Any disputes shall be
+resolved through appropriate legal channels.
+
+================================================================================
+                    PART I: END USER LICENSE AGREEMENT
+                    (中文版 - Chinese Version)
+================================================================================
+
+最终用户许可协议
+
+版权所有 (c) 2024-2026 了然成绩分析系统项目
+
+重要提示：在使用本软件之前，请仔细阅读本协议。如果您不同意这些条款，请勿使用本软件。
+
+1. 条款接受
+通过使用本软件，您同意受本协议条款的约束。如果您不同意这些条款，请勿使用本软件。
+
+2. 免责声明
+本软件按"原样"提供，不提供任何形式的明示或暗示保证，包括但不限于对适销性、特定用途适用性和非侵权性的保证。
+
+本软件的开发者和版权持有人不对以下情况引起的任何损害或损失承担责任：
+- 软件故障、错误或数据丢失
+- 数据泄露或信息泄露
+- 分析结果不准确
+- 系统崩溃或兼容性问题
+- 任何间接、附带、特殊或后果性损害
+- 利润损失、数据损失或商业机会损失
+
+您确认并同意：
+- 本软件仅供参考和教育目的使用
+- 分析结果应由专业人员验证
+- 您有责任备份自己的数据
+- 您不应仅依赖本软件进行关键决策
+
+3. 用户责任
+您独自对以下事项负责：
+- 在使用本软件之前备份您的数据
+- 确保导入数据的准确性
+- 验证分析结果
+- 维护适当的数据安全措施
+- 遵守适用的法律法规
+
+4. 数据安全
+- 本软件将数据存储在您的本地设备上
+- 对于任何数据泄露、泄露或未授权访问，我们不承担责任
+- 您有责任实施适当的安全措施
+- 敏感数据应根据适用的隐私法处理
+
+5. 责任限制
+在任何情况下，开发者和版权持有人均不对任何索赔、损害或损失负责，包括但不限于：
+- 直接或间接损害
+- 数据或信息丢失
+- 业务中断
+- 财务损失
+- 声誉损害
+
+6. 使用限制
+- 本软件仅用于合法的教育和分析目的
+- 您不得将本软件用于任何非法活动
+- 不得尝试反向工程或规避安全功能
+
+7. 支持和更新
+- 本软件不保证提供任何支持或更新
+- 未来的更新可能在不事先通知的情况下修改功能
+
+8. 协议终止
+如果您未能遵守本协议的任何条款，您根据本协议享有的权利将自动终止。
+
+9. 适用法律
+本协议受适用法律管辖。任何争议应通过适当的法律渠道解决。
+
+================================================================================
+                    PART II: OPEN SOURCE LICENSE
+================================================================================
+
+OPEN SOURCE LICENSE
+
+Copyright (c) 2024-2026 GokeShaolichen Liaoran Grade Analysis System Project
+
+This section governs the terms under which you may use, modify, and distribute
+this software.
+
+PERMITTED USES (You MAY):
+- Use this software for personal or commercial purposes
+- Study and understand the source code
+- Modify the source code for your own use
+- Create derivative works based on this software
+- Distribute modified versions under the terms of this license
+
+PROHIBITED USES (You MAY NOT):
+
+1. REDISTRIBUTE ORIGINAL VERSION
+   You may not distribute verbatim copies of the original software as-is.
+   Any distribution must include significant modifications or enhancements.
+
+2. RENAME AND DISTRIBUTE
+   You may not simply rename this software and distribute it as a new product.
+   Changing the name while keeping the core functionality unchanged is prohibited.
+
+3. MODIFY CONFIG AND DISTRIBUTE
+   You may not modify only the config.py file (or equivalent configuration files)
+   and claim it as a new or different version of this software.
+
+4. MINOR MODIFICATIONS
+   Trivial changes (such as changing colors, labels, or cosmetic elements)
+   do not constitute sufficient modification for redistribution.
+
+REQUIREMENTS FOR DISTRIBUTION (If you distribute derivative works):
+
+1. The distributed version must contain substantial modifications from the
+   original, including but not limited to:
+   - Significant code changes and additions
+   - New features or functionality
+   - Modified architecture or design
+   - Enhanced user experience
+
+2. Any distribution must:
+   - Clearly state what modifications were made
+   - Provide attribution to the original project
+   - Include this license with the distribution
+   - Prominently indicate that it is a derivative work
+
+3. The software name "了然" (Liaoran) and associated branding may not be used
+   for derivative works without explicit written permission.
+
+ATTRIBUTION REQUIREMENT:
+Any derivative work must include clear attribution to this original project,
+including:
+- Name of the original software
+- Original copyright notice
+- Link to the original source
+
+NO WARRANTY:
+This software is provided as-is for redistribution under the terms of this
+license. See Part I for complete warranty disclaimers.
+
+COMPLIANCE:
+If you cannot comply with these terms, you may not redistribute this software
+or any derivative works based on it.
+
+ENFORCEMENT:
+The copyright holders reserve the right to pursue legal action against
+violators of this license.
+
+================================================================================
+                    PART III: THIRD-PARTY OPEN SOURCE LICENSES
+================================================================================
+
+THIRD-PARTY OPEN SOURCE LICENSES
+
+This software integrates and uses the following third-party open-source
+software and models. Their respective licenses apply:
+
+1. OLLAMA (Local LLM Runtime Framework)
+   - License: MIT License
+   - Copyright: Ollama Project
+   - Source: https://github.com/ollama/ollama
+   - The MIT License permits commercial use, modification, distribution,
+     and private use, provided the copyright notice is preserved.
+
+2. QWEN MODELS (Alibaba/Tongyi Qianwen)
+   - License: Apache License 2.0
+   - Copyright: Alibaba Cloud / Qwen Team
+   - Source: https://github.com/QwenLM/Qwen
+   - Models used in this software include Qwen2.5 and Qwen3 series.
+   - Apache 2.0 permits commercial use, modification, and distribution
+     with proper attribution.
+
+3. GEMMA MODELS (Google DeepMind)
+   - License: Apache License 2.0
+   - Copyright: Google DeepMind
+   - Source: https://ai.google.dev/gemma
+   - Models used in this software include Gemma 4 series.
+   - Apache 2.0 permits commercial use, modification, and distribution
+     with proper attribution.
+
+4. DEEPSEEK MODELS (DeepSeek AI)
+   - License: DeepSeek License (Model Openness Framework)
+   - Copyright: DeepSeek AI
+   - Source: https://github.com/deepseek-ai/DeepSeek-R1
+   - Models used in this software include DeepSeek-R1 series.
+   - The DeepSeek License permits free commercial and non-commercial use
+     with certain restrictions. See the full license for details.
+
+5. YI MODELS (01.AI)
+   - License: Yi License (Apache 2.0 based)
+   - Copyright: 01.AI (零一万物)
+   - Source: https://github.com/01-ai/Yi
+   - Models used in this software include Yi 1.5 series.
+   - The Yi License permits commercial and non-commercial use
+     with proper attribution. See the full license for details.
+
+6. PHI MODELS (Microsoft)
+   - License: MIT License
+   - Copyright: Microsoft Corporation
+   - Source: https://github.com/microsoft/Phi-4
+   - Models used in this software include Phi-4 series.
+   - The MIT License permits commercial use, modification, distribution,
+     and private use, provided the copyright notice is preserved.
+
+DISCLAIMER FOR AI MODELS:
+- The AI models integrated in this software are developed and trained by
+  their respective third-party owners (Alibaba, Google, etc.).
+- This software only provides a local deployment and inference interface.
+- The accuracy, objectivity, and appropriateness of AI-generated content
+  are the responsibility of the model developers, not this software.
+- Users must comply with the license terms of each model when using them.
+
+================================================================================
+                    PART II: OPEN SOURCE LICENSE
+                    (中文版 - Chinese Version)
+================================================================================
+
+开源许可协议
+
+版权所有 (c) 2024-2026 了然成绩分析系统项目
+
+本部分规定您使用、修改和分发本软件所依据的条款。
+
+允许的使用（您可以）：
+- 将本软件用于个人或商业目的
+- 学习和理解源代码
+- 为您自己的使用修改源代码
+- 基于本软件创建衍生作品
+- 根据本许可的条款分发修改后的版本
+
+禁止的行为（您不得）：
+
+1. 原样重新分发
+   您不得原样分发本软件的原始版本。
+   任何分发必须包含重大修改或增强。
+
+2. 改名后分发
+   您不得简单地重命名本软件并将其作为新产品分发。
+   禁止在保持核心功能不变的情况下仅更改名称。
+
+3. 仅修改配置后分发
+   您不得仅修改 config.py 文件（或等效配置文件），
+   然后声称它是本软件的新版本或不同版本。
+
+4. 微小修改
+   微小的更改（如更改颜色、标签或外观元素）
+   不构成分发再分发的充分修改。
+
+分发要求（如果您分发衍生作品）：
+
+1. 分发的版本必须包含与原始版本相比的重大修改，包括但不限于：
+   - 重要的代码更改和添加
+   - 新功能
+   - 修改的架构或设计
+   - 增强的用户体验
+
+2. 任何分发必须：
+   - 明确说明做了哪些修改
+   - 提供对原始项目的引用
+   - 在分发中包含此许可证
+   - 清楚地表明它是衍生作品
+
+3. 未经明确书面许可，"了然"软件名称及相关品牌不得用于衍生作品。
+
+署名要求：
+任何衍生作品必须包含对原始项目的明确署名，包括：
+- 原始软件的名称
+- 原始版权声明
+- 原始源代码的链接
+
+无担保：
+本软件按原样提供，用于根据本许可证条款进行分发。
+有关完整的担保免责声明，请参阅第一部分。
+
+合规性：
+如果您无法遵守这些条款，则不得重新分发本软件或基于本软件的任何衍生作品。
+
+执行：
+版权持有人保留对违反本许可证的行为追究法律责任的权利。
+
+================================================================================
+                    第三部分：第三方开源许可协议
+================================================================================
+
+第三方开源许可协议
+
+本软件集成并使用了以下第三方开源软件和模型，其各自的许可协议适用：
+
+1. OLLAMA（本地大模型运行框架）
+   - 许可协议：MIT License
+   - 版权所有：Ollama Project
+   - 源代码：https://github.com/ollama/ollama
+   - MIT 许可协议允许商业使用、修改、分发和私人使用，
+     但需保留版权声明。
+
+2. QWEN 模型（阿里通义千问）
+   - 许可协议：Apache License 2.0
+   - 版权所有：阿里云 / 通义千问团队
+   - 源代码：https://github.com/QwenLM/Qwen
+   - 本软件使用的模型包括 Qwen2.5 和 Qwen3 系列。
+   - Apache 2.0 允许商业使用、修改和分发，需保留署名。
+
+3. GEMMA 模型（Google DeepMind）
+   - 许可协议：Apache License 2.0
+   - 版权所有：Google DeepMind
+   - 官方网站：https://ai.google.dev/gemma
+   - 本软件使用的模型包括 Gemma 4 系列。
+   - Apache 2.0 允许商业使用、修改和分发，需保留署名。
+
+4. DEEPSEEK 模型（DeepSeek AI）
+   - 许可协议：DeepSeek License（模型开放框架）
+   - 版权所有：DeepSeek AI
+   - 源代码：https://github.com/deepseek-ai/DeepSeek-R1
+   - 本软件使用的模型包括 DeepSeek-R1 系列。
+   - DeepSeek 许可协议允许免费商业和非商业使用，
+     但有特定限制，详见完整协议。
+
+5. YI 模型（零一万物）
+   - 许可协议：Yi License（基于 Apache 2.0）
+   - 版权所有：01.AI（零一万物）
+   - 源代码：https://github.com/01-ai/Yi
+   - 本软件使用的模型包括 Yi 1.5 系列。
+   - Yi 许可协议允许商业和非商业使用，需保留署名。
+
+6. PHI 模型（Microsoft）
+   - 许可协议：MIT License
+   - 版权所有：Microsoft Corporation
+   - 源代码：https://github.com/microsoft/Phi-4
+   - 本软件使用的模型包括 Phi-4 系列。
+   - MIT 许可协议允许商业使用、修改、分发和私人使用。
+
+AI 模型免责声明：
+- 本软件集成的 AI 大模型由各自的第三方所有者（阿里巴巴、Google 等）
+  开发和训练。
+- 本软件仅提供本地部署和推理接口。
+- AI 生成内容的准确性、客观性和适当性由模型开发者负责，
+  与本软件开发者无关。
+- 用户使用各模型时须遵守相应模型的许可协议条款。
+
+================================================================================

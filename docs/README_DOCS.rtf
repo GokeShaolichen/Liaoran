@@ -1,0 +1,47 @@
+{\rtf1\ansi\deff0
+{\fonttbl{\f0\fswiss Times New Roman;}{\f1\fnil SimSun;}}
+\pard\sa200\sl276\slmult1\f0\fs32\b 了然成绩分析系统 - 自述文件\par
+\pard\sa120\sl276\slmult1\f0\fs24\b 版本：\f0\fs24 v3.0.0\par
+\f0\fs24\b 发布日期：\f0\fs24 2026 年 7 月 7 日\par
+\pard\sa200\sl276\slmult1\f0\fs32\b 1. 项目简介\par
+\pard\sa120\sl276\slmult1\f1\fs24 了然成绩分析系统（Liaoran Grade Analysis System）是一款面向中小学的成绩分析工具。教师、班主任、级部领导可以用它导入成绩、生成丰富的可视化图表、输出专业分析报告；学生和家长可以查看个人成绩分析以及 AI 智能评价。\par
+\f1\fs24 软件支持多角色权限管理，不同角色（学生、家长、任课教师、班主任、学科备课组长、年级主任、开发者）拥有不同的功能权限和数据访问范围，确保数据安全。\par
+\pard\sa200\sl276\slmult1\f0\fs32\b 2. 功能列表\par
+\pard\sa120\sl276\slmult1\f1\fs24 2.1 智能数据导入：支持宽格式、长格式、成绩+名次格式、单科格式共 4 种 Excel 格式，自动识别表头和数据列。\par
+\f1\fs24 2.2 六步工作流：导入数据 \'ae 设置信息 \'ae 设置配置 \'ae AI 模式 \'ae 一键生成 \'ae 导出，一站式完成成绩分析。\par
+\f1\fs24 2.3 丰富图表类型：支持 20 种图表类型，包括柱状图、雷达图、箱线图、散点图、仪表盘、饼图、热力图、平行坐标图、矩形树图等。\par
+\f1\fs24 2.4 AI 智能评价：支持在线 Ollama 大模型和离线规则引擎双模式，可生成学生个人 AI 评价和班级 AI 分析报告。\par
+\f1\fs24 2.5 多角色权限管理：七种用户角色，分层权限控制，数据隔离。\par
+\f1\fs24 2.6 数据管理：考试数据、班级数据、学生数据的增删改查，支持回收站恢复机制（30 天保留期）。\par
+\f1\fs24 2.7 系统设置：自定义图表标题模板、配色方案切换。\par
+\f1\fs24 2.8 报告导出：支持 HTML 图表包、文字报告、完整报告包的导出，可选 ZIP 压缩。\par
+\f1\fs24 2.9 数据安全：本地 SQLite 数据库存储，Fernet 加密保护敏感数据，bcrypt 哈希保护密码。\par
+\pard\sa200\sl276\slmult1\f0\fs32\b 3. 系统要求\par
+\pard\sa120\sl276\slmult1\f1\fs24 3.1 操作系统：Windows 10/11（64 位）、macOS 11+、Linux（Ubuntu 20.04+ 推荐）\par
+\f1\fs24 3.2 Python 版本：3.8 或更高版本\par
+\f1\fs24 3.3 内存：最少 4GB，推荐 8GB 以上（使用 AI 功能建议 16GB）\par
+\f1\fs24 3.4 硬盘空间：最少 500MB 可用空间（AI 模型需额外存储空间）\par
+\f1\fs24 3.5 显示器：分辨率 1280x720 或更高\par
+\f1\fs24 3.6 可选：Ollama（用于 AI 在线评价功能）\par
+\pard\sa200\sl276\slmult1\f0\fs32\b 4. 安装步骤\par
+\pard\sa120\sl276\slmult1\f1\fs24 4.1 Windows 用户：下载 .exe 安装包，双击运行，按提示完成安装。安装完成后桌面会出现"了然"快捷方式。\par
+\f1\fs24 4.2 从源码安装：\par
+\pard\sa120\sl276\slmult1\f1\fs24     (1) 确保已安装 Python 3.8+\par
+\f1\fs24     (2) 克隆或下载项目源码\par
+\f1\fs24     (3) 安装依赖：pip install -r requirements.txt\par
+\f1\fs24     (4) 运行：python main.py\par
+\f1\fs24 4.3 可选：如需使用 AI 评价功能，请安装 Ollama 并下载所需的大语言模型。\par
+\pard\sa200\sl276\slmult1\f0\fs32\b 5. 使用说明\par
+\pard\sa120\sl276\slmult1\f1\fs24 5.1 启动软件后，首先看到开屏界面，显示软件信息和免责声明，几秒后自动进入登录界面。\par
+\f1\fs24 5.2 登录时选择您的角色（学生/家长/任课教师/班主任/学科备课组长/年级主任），点击"登录"按钮进入主界面。\par
+\f1\fs24 5.3 主界面左侧为导航菜单，包含工作流、数据管理、系统设置等功能。\par
+\f1\fs24 5.4 工作流六步操作：导入 Excel 成绩数据 \'ae 填写考试信息 \'ae 设置各科满分和 ABC 线 \'ae 选择 AI 模型 \'ae 一键生成图表和报告 \'ae 导出结果。\par
+\f1\fs24 5.5 数据管理：可查看、删除考试数据、班级数据和学生数据。删除的数据进入回收站，30 天内可恢复。\par
+\f1\fs24 5.6 系统设置：可自定义图表标题模板和切换配色方案。\par
+\f1\fs24 5.7 详细使用说明请参阅软件内置的用户手册或 docs/user_manual.md。\par
+\pard\sa200\sl276\slmult1\f0\fs32\b 6. 许可证\par
+\pard\sa120\sl276\slmult1\f1\fs24 本软件采用 MIT 开源许可证。详见 LICENSE.rtf 文件。\par
+\pard\sa200\sl276\slmult1\f0\fs32\b 7. 联系方式\par
+\pard\sa120\sl276\slmult1\f1\fs24 邮件：mashangxiangfeng@qq.com\par
+\pard\sa200\sl276\slmult1\f1\fs24\b 本项目由 Trae SOLO CN 辅助完成\par
+}

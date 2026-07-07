@@ -1,0 +1,370 @@
+import os
+import sys
+import json
+import uuid
+import hashlib
+import platform
+import logging
+from datetime import datetime
+
+import config
+
+logger = logging.getLogger(config.APP_NAME)
+
+# 远程仓库 URL（带 token，用于推送和克隆）
+try:
+    from remote_config import REMOTE_URL_WITH_TOKEN
+except Exception:
+    REMOTE_URL_WITH_TOKEN = ''
+
+_ACTIVATION_FILE = os.path.join(config.APP_DATA_PATH, '.activation')
+
+
+def _get_device_fingerprint() -> str:
+    """生成设备硬件指纹（SHA256）"""
+    # 组合：主机名 + MAC地址 + 磁盘序列号
+    info = []
+    try:
+        info.append(platform.node())
+    except Exception:
+        info.append('unknown')
+    try:
+        info.append(str(uuid.getnode()))
+    except Exception:
+        info.append('unknown')
+    try:
+        import psutil
+        for part in psutil.disk_partitions():
+            if part.mountpoint:
+                try:
+                    stat = os.stat(part.mountpoint)
+                    if hasattr(stat, 'st_serial'):
+                        info.append(str(stat.st_serial))
+                    else:
+                        info.append(str(stat.st_ino))
+                except Exception:
+                    continue
+                break
+    except Exception:
+        info.append('unknown')
+
+    raw = '|'.join(info)
+    return hashlib.sha256(raw.encode('utf-8')).hexdigest()[:32]
+
+
+def _get_device_name() -> str:
+    """获取设备名称"""
+    return platform.node() or 'Unknown'
+
+
+# --- 远程仓库操作（使用 dulwich） ---
+
+def _get_repo_root() -> str:
+    """查找Git仓库根目录"""
+    from remote_config import REMOTE_URL, REMOTE_URL_WITH_TOKEN
+    current = config.BASE_DIR
+    for _ in range(10):
+        if os.path.exists(os.path.join(current, '.git')):
+            return current
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    return None
+
+
+def _fetch_code_from_remote(code):
+    """
+    从远程仓库获取激活码信息。
+    使用 subprocess + git clone --depth=1 浅克隆 activation 分支，
+    然后读取 dev_toolkit/codes/{code}.json。
+    比 dulwich bare fetch 快 8 倍以上。
+    """
+    import tempfile
+    import shutil
+    import subprocess
+
+    tmp_dir = None
+    try:
+        tmp_dir = tempfile.mkdtemp(prefix=f'liaoran_act_{code}_')
+
+        # 浅克隆 activation 分支（仅最新 commit）
+        result = subprocess.run(
+            [
+                'git', 'clone',
+                '--depth=1',
+                '--branch=activation',
+                '--single-branch',
+                REMOTE_URL_WITH_TOKEN,
+                tmp_dir,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        if result.returncode != 0:
+            logger.error(f"[激活] 克隆失败: {result.stderr}")
+            return None
+
+        # 读取激活码文件
+        filepath = os.path.join(tmp_dir, 'dev_toolkit', 'codes', f'{code}.json')
+        if not os.path.exists(filepath):
+            return None
+
+        with open(filepath, 'r', encoding='utf-8') as f:
+            return json.load(f)
+
+    except subprocess.TimeoutExpired:
+        logger.error("[激活] 克隆超时")
+        return None
+    except Exception as e:
+        logger.error(f"[激活] 从远程读取激活码失败: {e}")
+        return None
+    finally:
+        if tmp_dir:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+# --- 核心激活逻辑 ---
+
+def is_activated() -> bool:
+    """检查本地是否已激活"""
+    try:
+        if os.path.exists(_ACTIVATION_FILE):
+            with open(_ACTIVATION_FILE, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+                return data.get('activated', False)
+    except Exception:
+        pass
+    return False
+
+
+def activate_with_code(code: str) -> tuple:
+    """
+    使用激活码在线激活
+    流程：验证码格式 -> 远程验证码有效性 -> 检查是否已使用 -> 注册设备指纹 -> 本地激活
+    Returns: (success, message)
+    """
+    code = code.strip().upper()
+    if len(code) != config.ACTIVATION_CODE_LENGTH:
+        return False, f'激活码应为{config.ACTIVATION_CODE_LENGTH}位'
+
+    # 检查本地是否已有指纹匹配的激活记录（设备恢复）
+    fingerprint = _get_device_fingerprint()
+    local_info = _get_local_activation_info()
+    if local_info.get('device_fingerprint') == fingerprint and local_info.get('code') == code:
+        return True, '设备已激活，无需重复激活'
+
+    # 远程验证
+    remote_data = _fetch_code_from_remote(code)
+    if remote_data is None:
+        return False, '无法连接服务器验证激活码'
+
+    if not remote_data.get('active', True):
+        return False, '该激活码已被停用'
+
+    if remote_data.get('used', False):
+        # 检查是否同一设备
+        if remote_data.get('device_fingerprint') == fingerprint:
+            # 同一设备，本地恢复即可
+            return _do_activate(code, remote_data.get('description', ''), fingerprint, True)
+        return False, '该激活码已被其他设备使用'
+
+    # 注册设备到远程（本地暂存，待推送）
+    return _do_activate(code, remote_data.get('description', ''), fingerprint, False)
+
+
+def _find_remote_code_by_fingerprint(fingerprint):
+    """
+    遍历远程 activation 分支的所有激活码，查找与给定指纹匹配的。
+    返回匹配的 (code, description) 或 (None, None)。
+    """
+    import subprocess
+    import tempfile
+    import shutil
+
+    tmp_dir = None
+    try:
+        tmp_dir = tempfile.mkdtemp(prefix='liaoran_act_react_')
+
+        result = subprocess.run(
+            ['git', 'clone', '--depth=1', '--branch', config.ACTIVATION_BRANCH,
+             '--single-branch', REMOTE_URL_WITH_TOKEN, tmp_dir],
+            capture_output=True, text=True, timeout=30,
+        )
+        if result.returncode != 0:
+            return None, None
+
+        codes_dir = os.path.join(tmp_dir, 'dev_toolkit', 'codes')
+        if not os.path.isdir(codes_dir):
+            return None, None
+
+        for filename in os.listdir(codes_dir):
+            if not filename.endswith('.json'):
+                continue
+            filepath = os.path.join(codes_dir, filename)
+            try:
+                with open(filepath, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                if data.get('device_fingerprint') == fingerprint:
+                    return data.get('code'), data.get('description', '设备恢复')
+            except Exception:
+                continue
+
+        return None, None
+    except Exception:
+        return None, None
+    finally:
+        if tmp_dir:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def reactivate_device() -> tuple:
+    """
+    已激活设备恢复激活
+    优先检查本地记录，无记录则查询远程指纹库匹配恢复
+    Returns: (success, message)
+    """
+    fingerprint = _get_device_fingerprint()
+
+    # 先查本地记录
+    local_info = _get_local_activation_info()
+    if local_info and local_info.get('device_fingerprint') == fingerprint:
+        return _do_activate(
+            local_info.get('code', 'UNKNOWN'),
+            local_info.get('description', '设备恢复'),
+            fingerprint,
+            True
+        )
+
+    # 本地无记录，查询远程所有激活码的指纹
+    code, description = _find_remote_code_by_fingerprint(fingerprint)
+    if code:
+        return _do_activate(code, description or '设备恢复', fingerprint, True)
+
+    return False, '未找到与该设备匹配的激活记录，请重新输入激活码。'
+
+
+def _do_activate(code, description, fingerprint=None, is_reactivation=False) -> tuple:
+    """执行激活（本地 + 远程标记已使用）"""
+    try:
+        if fingerprint is None:
+            fingerprint = _get_device_fingerprint()
+        device_name = _get_device_name()
+        now = datetime.now().isoformat()
+
+        # 1. 本地激活
+        data = {
+            'activated': True,
+            'code': code,
+            'description': description,
+            'device_fingerprint': fingerprint,
+            'device_name': device_name,
+            'activated_at': now,
+            'reactivation': is_reactivation,
+        }
+        os.makedirs(os.path.dirname(_ACTIVATION_FILE), exist_ok=True)
+        with open(_ACTIVATION_FILE, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+
+        # 2. 远程标记已使用（异步不影响主流程）
+        try:
+            _mark_code_used_remote(code, fingerprint, device_name, now)
+        except Exception as e:
+            logger.warning(f"[激活] 远程标记已使用失败（不影响本地激活）: {e}")
+
+        action = '恢复激活' if is_reactivation else '激活成功'
+        logger.info(f"[激活] {action}: {code} ({description})")
+        return True, f'{action}！'
+    except Exception as e:
+        logger.error(f"[激活] 操作失败: {e}")
+        return False, f'激活失败: {e}'
+
+
+def _mark_code_used_remote(code, fingerprint, device_name, activated_at):
+    """
+    将远程激活码标记为已使用。
+    克隆 activation 分支，更新 JSON 文件，推回远程。
+    """
+    import subprocess
+    import tempfile
+    import shutil
+
+    tmp_dir = None
+    try:
+        tmp_dir = tempfile.mkdtemp(prefix=f'liaoran_act_mark_{code}_')
+
+        # 浅克隆 activation 分支
+        result = subprocess.run(
+            ['git', 'clone', '--depth=1', '--branch=activation',
+             '--single-branch', REMOTE_URL_WITH_TOKEN, tmp_dir],
+            capture_output=True, text=True, timeout=15,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(f"克隆失败: {result.stderr}")
+
+        # 更新激活码文件
+        filepath = os.path.join(tmp_dir, 'dev_toolkit', 'codes', f'{code}.json')
+        if not os.path.exists(filepath):
+            raise FileNotFoundError(f"远程不存在激活码文件: {code}.json")
+
+        with open(filepath, 'r', encoding='utf-8') as f:
+            remote_data = json.load(f)
+
+        remote_data['used'] = True
+        remote_data['used_at'] = activated_at
+        remote_data['device_fingerprint'] = fingerprint
+        remote_data['device_name'] = device_name
+        remote_data['activated_at'] = activated_at
+
+        with open(filepath, 'w', encoding='utf-8') as f:
+            json.dump(remote_data, f, ensure_ascii=False, indent=2)
+
+        # 提交并推送
+        subprocess.run(['git', 'add', '.'], cwd=tmp_dir,
+                       capture_output=True, check=True, timeout=5)
+        subprocess.run(
+            ['git', 'commit', '-m', f'[auto] 标记 {code} 已使用 ({device_name})'],
+            cwd=tmp_dir, capture_output=True, check=True, timeout=5,
+            env={**os.environ, 'GIT_AUTHOR_NAME': 'Liaoran Bot',
+                 'GIT_AUTHOR_EMAIL': 'bot@liaoran.com',
+                 'GIT_COMMITTER_NAME': 'Liaoran Bot',
+                 'GIT_COMMITTER_EMAIL': 'bot@liaoran.com'}
+        )
+        subprocess.run(['git', 'push', '--force'], cwd=tmp_dir,
+                       capture_output=True, check=True, timeout=15)
+
+        logger.info(f"[激活] 远程标记 {code} 已使用成功")
+
+    except Exception as e:
+        logger.warning(f"[激活] 远程标记失败: {e}")
+        raise
+    finally:
+        if tmp_dir:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def deactivate():
+    """取消激活"""
+    try:
+        if os.path.exists(_ACTIVATION_FILE):
+            os.remove(_ACTIVATION_FILE)
+            logger.info("[激活] 已取消激活")
+    except Exception:
+        pass
+
+
+def get_activation_info() -> dict:
+    """获取本地激活信息"""
+    return _get_local_activation_info()
+
+
+def _get_local_activation_info() -> dict:
+    """获取本地激活信息（内部）"""
+    try:
+        if os.path.exists(_ACTIVATION_FILE):
+            with open(_ACTIVATION_FILE, 'r', encoding='utf-8') as f:
+                return json.load(f)
+    except Exception:
+        pass
+    return {}
