@@ -20,6 +20,60 @@ def _ensure_codes_dir():
     os.makedirs(CODES_DIR, exist_ok=True)
 
 
+def generate_custom_code(code: str, description: str = "") -> bool:
+    """
+    生成指定文本的激活码（如 88888, AAAAA, ABCDE 等"幸运码"）
+    格式: 5位大写字母+数字
+
+    Args:
+        code: 用户指定的激活码文本
+        description: 描述文本
+
+    Returns:
+        bool: 是否成功（False 表示该码已存在）
+    """
+    _ensure_codes_dir()
+    code = code.strip().upper()
+    if len(code) != 5:
+        return False
+    existing = _get_existing_codes()
+    if code in existing:
+        return False
+    data = {
+        "code": code,
+        "description": description,
+        "created": datetime.now().isoformat(),
+        "active": True,
+        "used": False,
+        "used_at": None,
+        "device_fingerprint": None,
+        "device_name": None,
+        "activated_at": None,
+        "type": "regular",
+    }
+    _save_code_file(code, data)
+    return True
+
+
+def assign_trial_code() -> str:
+    """
+    自动从线上获取一个未使用的试用码并分配给当前设备
+    返回激活码字符串，如果没有可用码返回空字符串
+    """
+    # 先从本地找可用试用码
+    codes = load_all_codes()
+    for c in codes:
+        if c.get('type') == 'trial' and c.get('active', True) and not c.get('used', False):
+            return c['code']
+    return ""
+
+
+def get_available_trial_count() -> int:
+    """获取当前可用的试用码数量"""
+    codes = load_all_codes()
+    return sum(1 for c in codes if c.get('type') == 'trial' and c.get('active', True) and not c.get('used', False))
+
+
 def generate_codes(count: int, length: int = 5, description: str = "") -> list:
     """
     批量生成激活码

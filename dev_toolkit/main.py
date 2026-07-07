@@ -168,8 +168,8 @@ except Exception:
         return badge
 
 from activation_manager import (
-    generate_codes, load_all_codes, get_code, set_active,
-    delete_code, CODES_DIR
+    generate_codes, generate_custom_code, load_all_codes, get_code, set_active,
+    delete_code, CODES_DIR, assign_trial_code, get_available_trial_count
 )
 from git_sync import push_codes, pull_codes, _git_run, REMOTE_URL_WITH_TOKEN, BRANCH_NAME
 
@@ -267,6 +267,12 @@ class DevToolkitWindow(QMainWindow):
         )
         self._btn_generate_trial.clicked.connect(self._on_generate_trial)
         ops_layout.addWidget(self._btn_generate_trial)
+
+        self._btn_custom = create_chinese_button(
+            "自定义生成", bg_color="#9C27B0", font_size=13, height=38
+        )
+        self._btn_custom.clicked.connect(self._on_generate_custom)
+        ops_layout.addWidget(self._btn_custom)
 
         self._btn_refresh = create_chinese_button(
             "刷新列表", font_size=13, height=38
@@ -772,6 +778,29 @@ class DevToolkitWindow(QMainWindow):
             except Exception as e:
                 QMessageBox.critical(self, "生成失败", f"错误: {str(e)}")
 
+    def _on_generate_custom(self):
+        """自定义生成指定激活码"""
+        dialog = CustomCodeDialog(self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            code = dialog._code_input.text().strip().upper()
+            description = dialog._desc_input.text().strip()
+            if len(code) != 5:
+                QMessageBox.warning(self, "格式错误", "激活码必须为5位大写字母+数字")
+                return
+            try:
+                if generate_custom_code(code, description=description):
+                    self._not_pushed.add(code)
+                    self._current_codes = load_all_codes()
+                    self._refresh_table(filter_type=self._filter_type)
+                    QMessageBox.information(
+                        self, "生成成功",
+                        f"成功生成激活码 {code}"
+                    )
+                else:
+                    QMessageBox.warning(self, "已存在", f"激活码 {code} 已存在，请换一个")
+            except Exception as e:
+                QMessageBox.critical(self, "生成失败", f"错误: {str(e)}")
+
     def _on_toggle_active(self):
         """启用/停用激活码"""
         code = self._get_selected_code()
@@ -1204,6 +1233,116 @@ class GenerateTrialDialog(QDialog):
 # ============================================================
 # 续期对话框
 # ============================================================
+
+class CustomCodeDialog(QDialog):
+    """自定义生成激活码对话框（幸运码）"""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("自定义生成激活码")
+        self.setFixedSize(420, 340)
+        self.setStyleSheet(f"""
+            QDialog {{
+                background-color: {BG_PRIMARY};
+                color: {TEXT_PRIMARY};
+            }}
+        """)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(16)
+
+        title = create_chinese_label(
+            "自定义生成激活码", size=20, bold=True,
+            halign='center', valign='middle'
+        )
+        layout.addWidget(title)
+
+        # 提示说明
+        hint = create_chinese_label(
+            "输入你想要的激活码文本（如 88888、AAAAA、ABCDE）\n"
+            "格式: 5位大写字母+数字，不支持已存在的码",
+            size=12, color=TEXT_MUTED, halign='center'
+        )
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+
+        # 激活码输入
+        code_layout = QHBoxLayout()
+        code_layout.setSpacing(12)
+        code_label = create_chinese_label(
+            "激活码:", size=14, color=TEXT_SECONDARY
+        )
+        code_layout.addWidget(code_label)
+
+        self._code_input = QLineEdit()
+        self._code_input.setPlaceholderText("输入想要的激活码（如 88888）")
+        self._code_input.setMaxLength(5)
+        self._code_input.setFixedHeight(40)
+        self._code_input.setStyleSheet(f"""
+            QLineEdit {{
+                background-color: {BG_SECONDARY};
+                color: {TEXT_PRIMARY};
+                border: 2px solid {ACCENT};
+                border-radius: {RADIUS_MD}px;
+                padding: 6px 12px;
+                font-size: 16px;
+                font-weight: bold;
+                text-transform: uppercase;
+                letter-spacing: 4px;
+            }}
+            QLineEdit:focus {{
+                border: 2px solid #9C27B0;
+            }}
+        """)
+        code_layout.addWidget(self._code_input, 1)
+        layout.addLayout(code_layout)
+
+        # 描述文本
+        desc_layout = QHBoxLayout()
+        desc_layout.setSpacing(12)
+        desc_label = create_chinese_label(
+            "描述:", size=14, color=TEXT_SECONDARY
+        )
+        desc_layout.addWidget(desc_label)
+
+        self._desc_input = QLineEdit()
+        self._desc_input.setPlaceholderText("用途说明（可选）")
+        self._desc_input.setFixedHeight(36)
+        self._desc_input.setStyleSheet(f"""
+            QLineEdit {{
+                background-color: {BG_SECONDARY};
+                color: {TEXT_PRIMARY};
+                border: 1px solid {BORDER};
+                border-radius: {RADIUS_MD}px;
+                padding: 6px 12px;
+                font-size: 13px;
+            }}
+            QLineEdit:focus {{
+                border: 1px solid {ACCENT};
+            }}
+        """)
+        desc_layout.addWidget(self._desc_input, 1)
+        layout.addLayout(desc_layout)
+
+        layout.addStretch()
+
+        # 按钮
+        btn_layout = QHBoxLayout()
+        btn_layout.setSpacing(12)
+
+        btn_cancel = create_chinese_button("取消", font_size=13, height=38)
+        btn_cancel.clicked.connect(self.reject)
+        btn_layout.addWidget(btn_cancel)
+
+        btn_ok = create_chinese_button(
+            "生成", bg_color="#9C27B0", font_size=13, height=38
+        )
+        btn_ok.clicked.connect(self.accept)
+        btn_layout.addWidget(btn_ok)
+
+        layout.addLayout(btn_layout)
+
+
 class RenewDialog(QDialog):
     """续期对话框"""
     def __init__(self, parent=None, code=""):
