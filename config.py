@@ -71,6 +71,11 @@ ACTIVATION_CODE_LENGTH = 5
 UNIVERSAL_ACTIVATION_CODE = 'AAAAA'  # 临时通用激活补丁（测试用）
 ACTIVATION_BRANCH = 'activation'  # GitCode 仓库中存放激活码的分支
 
+# 试用激活码配置
+TRIAL_CODE_PREFIX = '#'
+TRIAL_DAYS = 30
+TRIAL_MAX_CODES = 100  # 最大试用码数量
+
 # ==============================================================================
 # 导出压缩包配置
 # ==============================================================================
@@ -101,6 +106,7 @@ RECYCLE_BIN_RETENTION_DAYS = 30
 OLLAMA_BASE_URL = 'http://localhost:11434'
 DEFAULT_AI_MODEL = 'qwen2.5:0.5b'
 AI_FEEDBACK_MAX_LENGTH = 1200
+OLLAMA_ENABLED = True  # 全局 Ollama 开关（可被试用状态覆盖）
 
 # ==============================================================================
 # AI模型列表 - 25个模型，6档硬件要求，5家厂商

@@ -262,6 +262,13 @@ class MainScreen(QWidget):
         bottom_layout.addWidget(self._fingerprint_label)
         self._update_fingerprint_display()
 
+        # 试用/激活状态显示
+        self._trial_label = create_label(
+            '', font_size=10, color=TEXT_SECONDARY, halign='right',
+        )
+        bottom_layout.addWidget(self._trial_label)
+        self._update_trial_display()
+
         manual_btn = QPushButton('\u8bf4\u660e\u4e66')
         manual_btn.setMinimumSize(50, 20)
         manual_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
@@ -496,6 +503,8 @@ class MainScreen(QWidget):
                 f"padding: 4px 12px;"
                 f"font-size: 12px;"
             )
+        # 更新试用/激活状态显示
+        self._update_trial_display()
 
     def _on_logout_clicked(self):
         """退出登录（已禁用，按钮已隐藏）"""
@@ -519,6 +528,23 @@ class MainScreen(QWidget):
                 self._activation_label.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 10px;")
         except Exception:
             self._activation_label.setText('')
+
+    def _update_trial_display(self):
+        """更新底部栏试用状态显示"""
+        try:
+            from utils.activation import get_remaining_days, is_activated
+            remaining = get_remaining_days()
+            if remaining >= 0:
+                self._trial_label.setText(f'试用剩余 {remaining} 天')
+                self._trial_label.setStyleSheet(f"color: {ACCENT}; font-size: 10px;")
+            elif is_activated():
+                self._trial_label.setText('已激活')
+                self._trial_label.setStyleSheet(f"color: #a6e3a1; font-size: 10px;")
+            else:
+                self._trial_label.setText('未激活')
+                self._trial_label.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 10px;")
+        except Exception:
+            self._trial_label.setText('')
 
     def _update_fingerprint_display(self):
         """更新底部栏设备指纹显示"""

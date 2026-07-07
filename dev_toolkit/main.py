@@ -262,6 +262,12 @@ class DevToolkitWindow(QMainWindow):
         self._btn_generate.clicked.connect(self._on_generate)
         ops_layout.addWidget(self._btn_generate)
 
+        self._btn_generate_trial = create_chinese_button(
+            "生成试用码", bg_color="#FF9800", font_size=13, height=38
+        )
+        self._btn_generate_trial.clicked.connect(self._on_generate_trial)
+        ops_layout.addWidget(self._btn_generate_trial)
+
         self._btn_refresh = create_chinese_button(
             "刷新列表", font_size=13, height=38
         )
@@ -327,7 +333,7 @@ class DevToolkitWindow(QMainWindow):
         search_layout.addWidget(filter_label)
 
         self._filter_combo = QComboBox()
-        self._filter_combo.addItems(["全部", "可用", "已启用", "已禁用", "已使用", "未使用", "未推送"])
+        self._filter_combo.addItems(["全部", "可用", "已启用", "已禁用", "已使用", "未使用", "未推送", "试用码", "正式码"])
         self._filter_combo.setFixedHeight(36)
         self._filter_combo.setMinimumWidth(90)
         self._filter_combo.setStyleSheet(f"""
@@ -375,10 +381,10 @@ class DevToolkitWindow(QMainWindow):
 
         # ---- 表格区 ----
         self._table = QTableWidget()
-        self._table.setColumnCount(7)
+        self._table.setColumnCount(9)
         self._table.setHorizontalHeaderLabels([
-            "激活码", "状态", "是否已使用", "描述", "设备名",
-            "激活时间", "创建时间"
+            "激活码", "类型", "状态", "是否已使用", "描述", "设备名",
+            "激活时间", "过期时间", "创建时间"
         ])
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -392,16 +398,20 @@ class DevToolkitWindow(QMainWindow):
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(6, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(7, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(8, QHeaderView.ResizeMode.Interactive)
         self._table.setColumnWidth(0, 100)
-        self._table.setColumnWidth(1, 80)
-        self._table.setColumnWidth(2, 90)
-        self._table.setColumnWidth(4, 140)
-        self._table.setColumnWidth(5, 160)
+        self._table.setColumnWidth(1, 70)
+        self._table.setColumnWidth(2, 80)
+        self._table.setColumnWidth(3, 90)
+        self._table.setColumnWidth(5, 140)
         self._table.setColumnWidth(6, 160)
+        self._table.setColumnWidth(7, 160)
+        self._table.setColumnWidth(8, 160)
 
         # 表格样式
         self._table.setStyleSheet(f"""
@@ -473,6 +483,18 @@ class DevToolkitWindow(QMainWindow):
         )
         self._btn_detail.clicked.connect(self._on_view_detail)
         bottom_layout.addWidget(self._btn_detail)
+
+        self._btn_renew = create_chinese_button(
+            "续期", bg_color="#FF9800", font_size=13, height=36
+        )
+        self._btn_renew.clicked.connect(self._on_renew)
+        bottom_layout.addWidget(self._btn_renew)
+
+        self._btn_deactivate_trial = create_chinese_button(
+            "停用试用", bg_color=ERROR, font_size=13, height=36
+        )
+        self._btn_deactivate_trial.clicked.connect(self._on_deactivate_trial)
+        bottom_layout.addWidget(self._btn_deactivate_trial)
 
         self._btn_delete = create_chinese_button(
             "删除激活码", bg_color=ERROR, font_size=13, height=38
@@ -568,6 +590,16 @@ class DevToolkitWindow(QMainWindow):
                 c for c in self._current_codes
                 if isinstance(c, dict) and c.get('code', '') in self._not_pushed
             ]
+        elif filter_type == "trial":
+            filtered = [
+                c for c in self._current_codes
+                if isinstance(c, dict) and c.get('type') == 'trial'
+            ]
+        elif filter_type == "formal":
+            filtered = [
+                c for c in self._current_codes
+                if isinstance(c, dict) and c.get('type') != 'trial'
+            ]
         else:
             filtered = list(self._current_codes)
 
@@ -598,6 +630,19 @@ class DevToolkitWindow(QMainWindow):
             item.setForeground(QColor(TEXT_PRIMARY))
             self._table.setItem(row, 0, item)
 
+            # 类型
+            code_type = code_data.get('type')
+            if code_type == 'trial':
+                type_text = "试用"
+                type_color = "#FF9800"
+            else:
+                type_text = "正式"
+                type_color = TEXT_MUTED
+            item = QTableWidgetItem(type_text)
+            item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            item.setForeground(QColor(type_color))
+            self._table.setItem(row, 1, item)
+
             # 状态
             is_active = code_data.get('active', True)
             status_text = "启用" if is_active else "停用"
@@ -605,7 +650,7 @@ class DevToolkitWindow(QMainWindow):
             item = QTableWidgetItem(status_text)
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item.setForeground(QColor(status_color))
-            self._table.setItem(row, 1, item)
+            self._table.setItem(row, 2, item)
 
             # 是否已使用
             is_used = code_data.get('used', False)
@@ -614,21 +659,21 @@ class DevToolkitWindow(QMainWindow):
             item = QTableWidgetItem(used_text)
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item.setForeground(QColor(used_color))
-            self._table.setItem(row, 2, item)
+            self._table.setItem(row, 3, item)
 
             # 描述
             desc = code_data.get('description') or '-'
             item = QTableWidgetItem(str(desc))
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item.setForeground(QColor(TEXT_MUTED))
-            self._table.setItem(row, 3, item)
+            self._table.setItem(row, 4, item)
 
             # 设备名
             device = code_data.get('device_name') or '-'
             item = QTableWidgetItem(str(device))
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item.setForeground(QColor(TEXT_SECONDARY))
-            self._table.setItem(row, 4, item)
+            self._table.setItem(row, 5, item)
 
             # 激活时间
             activated_at = code_data.get('activated_at') or '-'
@@ -641,7 +686,19 @@ class DevToolkitWindow(QMainWindow):
             item = QTableWidgetItem(str(activated_at))
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item.setForeground(QColor(TEXT_SECONDARY))
-            self._table.setItem(row, 5, item)
+            self._table.setItem(row, 6, item)
+
+            # 过期时间
+            expires_at = code_data.get('expires_at') or '-'
+            if expires_at and expires_at != '-':
+                try:
+                    expires_at = expires_at[:16].replace('T', ' ')
+                except Exception:
+                    pass
+            item = QTableWidgetItem(str(expires_at))
+            item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            item.setForeground(QColor(TEXT_SECONDARY))
+            self._table.setItem(row, 7, item)
 
             # 创建时间
             created = code_data.get('created') or '-'
@@ -653,7 +710,7 @@ class DevToolkitWindow(QMainWindow):
             item = QTableWidgetItem(str(created))
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item.setForeground(QColor(TEXT_SECONDARY))
-            self._table.setItem(row, 6, item)
+            self._table.setItem(row, 8, item)
 
         self._update_stats()
 
@@ -665,12 +722,16 @@ class DevToolkitWindow(QMainWindow):
         used = sum(1 for c in self._current_codes if isinstance(c, dict) and c.get('used', False))
         unused = total - used
         not_pushed = len(self._not_pushed)
+        trial = sum(1 for c in self._current_codes if isinstance(c, dict) and c.get('type') == 'trial')
+        formal = total - trial
         text = (
             f"总计: {total}  |  "
             f"启用: {active}  |  "
             f"停用: {inactive}  |  "
             f"已使用: {used}  |  "
             f"未使用: {unused}  |  "
+            f"试用: {trial}  |  "
+            f"正式: {formal}  |  "
             f"未推送: {not_pushed}"
         )
         self._stats_label.setText(text)
@@ -851,7 +912,8 @@ class DevToolkitWindow(QMainWindow):
         """筛选条件变更"""
         filter_map = {
             0: "all", 1: "available", 2: "enabled",
-            3: "disabled", 4: "used", 5: "unused", 6: "not_pushed"
+            3: "disabled", 4: "used", 5: "unused", 6: "not_pushed",
+            7: "trial", 8: "formal"
         }
         self._filter_type = filter_map.get(index, "all")
         self._refresh_table(self._search_input.text(), self._filter_type)
@@ -860,6 +922,77 @@ class DevToolkitWindow(QMainWindow):
         """打开日志仓库管理对话框"""
         dialog = LogRepoDialog(self)
         dialog.exec()
+
+    def _on_generate_trial(self):
+        """生成试用激活码"""
+        dialog = GenerateTrialDialog(self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            count = dialog.spin_count.value()
+            description = dialog._desc_input.text().strip() or "30天试用"
+            try:
+                from dev_toolkit.activation_manager import generate_trial_codes
+                new_codes = generate_trial_codes(count, description=description)
+                if new_codes:
+                    for code in new_codes:
+                        self._not_pushed.add(code)
+                    self._load_all_codes()
+                    self._refresh_table()
+                    QMessageBox.information(self, "生成成功", f"成功生成 {len(new_codes)} 个试用激活码")
+            except Exception as e:
+                QMessageBox.critical(self, "错误", f"生成试用码失败: {e}")
+
+    def _on_renew(self):
+        """续期试用激活码"""
+        code = self._get_selected_code()
+        if not code:
+            QMessageBox.information(self, "提示", "请先选择一个试用激活码")
+            return
+
+        if not code.startswith('#'):
+            QMessageBox.information(self, "提示", "仅试用激活码支持续期")
+            return
+
+        dialog = RenewDialog(self, code)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            days = dialog.spin_days.value()
+            try:
+                from dev_toolkit.activation_manager import renew_trial_code
+                if renew_trial_code(code, days):
+                    self._load_all_codes()
+                    self._refresh_table()
+                    QMessageBox.information(self, "续期成功", f'试用码 {code} 已续期 {days} 天')
+                else:
+                    QMessageBox.warning(self, "失败", "续期失败，请检查激活码")
+            except Exception as e:
+                QMessageBox.critical(self, "错误", f"续期失败: {e}")
+
+    def _on_deactivate_trial(self):
+        """停用试用激活码"""
+        code = self._get_selected_code()
+        if not code:
+            QMessageBox.information(self, "提示", "请先选择一个试用激活码")
+            return
+
+        if not code.startswith('#'):
+            QMessageBox.information(self, "提示", "仅试用激活码支持停用操作")
+            return
+
+        reply = QMessageBox.question(
+            self, "确认停用",
+            f'确定要停用试用码 {code} 吗？\n停用后该码将立即失效。',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            try:
+                from dev_toolkit.activation_manager import set_active
+                if set_active(code, False):
+                    self._load_all_codes()
+                    self._refresh_table()
+                    QMessageBox.information(self, "停用成功", f'试用码 {code} 已停用')
+                else:
+                    QMessageBox.warning(self, "失败", "停用失败")
+            except Exception as e:
+                QMessageBox.critical(self, "错误", f"停用失败: {e}")
 
 
 # ============================================================
@@ -974,6 +1107,159 @@ class GenerateDialog(QDialog):
         btn_ok.clicked.connect(self.accept)
         btn_layout.addWidget(btn_ok)
 
+        layout.addLayout(btn_layout)
+
+
+# ============================================================
+# 生成试用激活码对话框
+# ============================================================
+class GenerateTrialDialog(QDialog):
+    """生成试用激活码对话框"""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('生成试用激活码')
+        self.setMinimumWidth(420)
+        self.setStyleSheet(f"""
+            QDialog {{ background-color: {BG_CARD}; }}
+        """)
+        layout = QVBoxLayout(self)
+        layout.setSpacing(16)
+        layout.setContentsMargins(24, 24, 24, 24)
+
+        # 标题
+        title = create_chinese_label('生成试用激活码', size=16, bold=True)
+        layout.addWidget(title)
+
+        # 说明
+        info = create_chinese_label(
+            '格式: #0000（井号+4位数字）\n'
+            '有效期30天，过期后无法使用',
+            size=11
+        )
+        info.setStyleSheet(f"color: {TEXT_SECONDARY};")
+        layout.addWidget(info)
+
+        # 数量
+        count_layout = QHBoxLayout()
+        count_layout.addWidget(create_chinese_label('数量', size=12))
+        self.spin_count = QSpinBox()
+        self.spin_count.setRange(1, 100)
+        self.spin_count.setValue(5)
+        self.spin_count.setStyleSheet(f"""
+            QSpinBox {{
+                background-color: {BG_SECONDARY};
+                color: {TEXT_PRIMARY};
+                border: 1px solid {BORDER};
+                border-radius: {RADIUS_MD}px;
+                padding: 4px 8px;
+                font-size: 14px;
+                min-width: 120px;
+            }}
+            QSpinBox:focus {{
+                border: 1px solid {ACCENT};
+            }}
+            QSpinBox::up-button, QSpinBox::down-button {{
+                background-color: {BG_CARD};
+                border: none;
+                width: 24px;
+            }}
+        """)
+        count_layout.addWidget(self.spin_count)
+        count_layout.addStretch()
+        layout.addLayout(count_layout)
+
+        # 描述
+        desc_layout = QHBoxLayout()
+        desc_layout.addWidget(create_chinese_label('描述', size=12))
+        self._desc_input = QLineEdit()
+        self._desc_input.setPlaceholderText('30天试用')
+        self._desc_input.setStyleSheet(f"""
+            QLineEdit {{
+                background-color: {BG_SECONDARY};
+                color: {TEXT_PRIMARY};
+                border: 1px solid {BORDER};
+                border-radius: {RADIUS_MD}px;
+                padding: 6px 12px;
+                font-size: 13px;
+            }}
+            QLineEdit:focus {{
+                border: 1px solid {ACCENT};
+            }}
+        """)
+        desc_layout.addWidget(self._desc_input)
+        layout.addLayout(desc_layout)
+
+        # 按钮
+        btn_layout = QHBoxLayout()
+        btn_layout.addStretch()
+        ok_btn = create_chinese_button('确定', bg_color=ACCENT, font_size=12, height=32)
+        ok_btn.clicked.connect(self.accept)
+        btn_layout.addWidget(ok_btn)
+        cancel_btn = create_chinese_button('取消', bg_color=BG_CARD, font_size=12, height=32)
+        cancel_btn.clicked.connect(self.reject)
+        btn_layout.addWidget(cancel_btn)
+        layout.addLayout(btn_layout)
+
+
+# ============================================================
+# 续期对话框
+# ============================================================
+class RenewDialog(QDialog):
+    """续期对话框"""
+    def __init__(self, parent=None, code=""):
+        super().__init__(parent)
+        self.setWindowTitle(f'续期试用码 {code}')
+        self.setMinimumWidth(350)
+        self.setStyleSheet(f"""
+            QDialog {{ background-color: {BG_CARD}; }}
+        """)
+        layout = QVBoxLayout(self)
+        layout.setSpacing(16)
+        layout.setContentsMargins(24, 24, 24, 24)
+
+        title = create_chinese_label(f'续期试用码 {code}', size=16, bold=True)
+        layout.addWidget(title)
+
+        info = create_chinese_label('每次续期增加指定天数', size=11)
+        info.setStyleSheet(f"color: {TEXT_SECONDARY};")
+        layout.addWidget(info)
+
+        days_layout = QHBoxLayout()
+        days_layout.addWidget(create_chinese_label('续期天数', size=12))
+        self.spin_days = QSpinBox()
+        self.spin_days.setRange(1, 365)
+        self.spin_days.setValue(30)
+        self.spin_days.setStyleSheet(f"""
+            QSpinBox {{
+                background-color: {BG_SECONDARY};
+                color: {TEXT_PRIMARY};
+                border: 1px solid {BORDER};
+                border-radius: {RADIUS_MD}px;
+                padding: 4px 8px;
+                font-size: 14px;
+                min-width: 120px;
+            }}
+            QSpinBox:focus {{
+                border: 1px solid {ACCENT};
+            }}
+            QSpinBox::up-button, QSpinBox::down-button {{
+                background-color: {BG_CARD};
+                border: none;
+                width: 24px;
+            }}
+        """)
+        days_layout.addWidget(self.spin_days)
+        days_layout.addStretch()
+        layout.addLayout(days_layout)
+
+        btn_layout = QHBoxLayout()
+        btn_layout.addStretch()
+        ok_btn = create_chinese_button('确定', bg_color="#FF9800", font_size=12, height=32)
+        ok_btn.clicked.connect(self.accept)
+        btn_layout.addWidget(ok_btn)
+        cancel_btn = create_chinese_button('取消', bg_color=BG_CARD, font_size=12, height=32)
+        cancel_btn.clicked.connect(self.reject)
+        btn_layout.addWidget(cancel_btn)
         layout.addLayout(btn_layout)
 
 

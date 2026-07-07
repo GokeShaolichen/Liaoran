@@ -1366,7 +1366,7 @@ class WorkflowScreen(QWidget):
         # 配置状态
         self.subject_max_scores = {}
         self.abc_lines = config.DEFAULT_ABC_LINES.copy()
-        self.use_ollama = True
+        self.use_ollama = getattr(config, 'OLLAMA_ENABLED', True)
         self.selected_ollama_model = config.DEFAULT_AI_MODEL
         self.auto_role = ''  # 自动识别的角色
 
@@ -2274,6 +2274,28 @@ class WorkflowScreen(QWidget):
         self.deploy_progress_label.setWordWrap(True)
         mode_layout.addWidget(self.deploy_progress_label)
 
+        # 试用版禁用 Ollama
+        try:
+            from utils import activation
+            if activation.is_trial_active():
+                self.use_ollama_checkbox.setChecked(False)
+                self.use_ollama_checkbox.setVisible(False)
+                self.ollama_config_widget.setVisible(False)
+                self.offline_hint_label.setVisible(True)
+                self.deploy_ollama_btn.setVisible(False)
+                self.ai_cancel_btn.setVisible(False)
+                self.deploy_progress_bar.setVisible(False)
+                self.deploy_progress_label.setVisible(False)
+                trial_hint = create_label(
+                    '试用版暂不支持 Ollama AI 引擎，将使用内置规则引擎生成评价',
+                    color=ACCENT, size=11
+                )
+                trial_hint.setWordWrap(True)
+                mode_layout.addWidget(trial_hint)
+                self.use_ollama = False
+        except Exception:
+            pass
+
         mode_card.layout().addLayout(mode_layout)
         layout.addWidget(mode_card)
 
@@ -2295,6 +2317,12 @@ class WorkflowScreen(QWidget):
 
     def _prepare_step4(self):
         """准备步骤4：检测Ollama状态"""
+        try:
+            from utils import activation
+            if activation.is_trial_active():
+                return  # 试用版跳过 Ollama 检测
+        except Exception:
+            pass
         self._check_ollama_status()
 
     def _check_ollama_status(self):

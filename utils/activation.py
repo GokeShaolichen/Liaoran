@@ -1,11 +1,12 @@
 import os
 import sys
+import re
 import json
 import uuid
 import hashlib
 import platform
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import config
 
@@ -18,6 +19,10 @@ except Exception:
     REMOTE_URL_WITH_TOKEN = ''
 
 _ACTIVATION_FILE = os.path.join(config.APP_DATA_PATH, '.activation')
+
+# 试用激活码前缀和天数
+TRIAL_CODE_PREFIX = '#'
+TRIAL_DAYS = 30
 
 
 def _get_device_fingerprint() -> str:
@@ -146,8 +151,15 @@ def activate_with_code(code: str) -> tuple:
     Returns: (success, message)
     """
     code = code.strip().upper()
-    if len(code) != config.ACTIVATION_CODE_LENGTH:
-        return False, f'激活码应为{config.ACTIVATION_CODE_LENGTH}位'
+    is_trial = is_trial_code(code)
+
+    if is_trial:
+        # 试用码格式: # + 4位数字
+        if not re.match(r'^#\d{4}$', code):
+            return False, '试用激活码格式应为 #0000（井号加4位数字）'
+    else:
+        if len(code) != config.ACTIVATION_CODE_LENGTH:
+            return False, f'激活码应为{config.ACTIVATION_CODE_LENGTH}位'
 
     # 检查本地是否已有指纹匹配的激活记录（设备恢复）
     fingerprint = _get_device_fingerprint()
@@ -167,11 +179,13 @@ def activate_with_code(code: str) -> tuple:
         # 检查是否同一设备
         if remote_data.get('device_fingerprint') == fingerprint:
             # 同一设备，本地恢复即可
-            return _do_activate(code, remote_data.get('description', ''), fingerprint, True)
+            code_type = 'trial' if is_trial else 'regular'
+            return _do_activate(code, remote_data.get('description', ''), fingerprint, True, code_type)
         return False, '该激活码已被其他设备使用'
 
     # 注册设备到远程（本地暂存，待推送）
-    return _do_activate(code, remote_data.get('description', ''), fingerprint, False)
+    code_type = 'trial' if is_trial else 'regular'
+    return _do_activate(code, remote_data.get('description', ''), fingerprint, False, code_type)
 
 
 def _find_remote_code_by_fingerprint(fingerprint):
@@ -207,7 +221,10 @@ def _find_remote_code_by_fingerprint(fingerprint):
                 with open(filepath, 'r', encoding='utf-8') as f:
                     data = json.load(f)
                 if data.get('device_fingerprint') == fingerprint:
-                    return data.get('code'), data.get('description', '设备恢复')
+                    matched_code = data.get('code', '')
+                    if is_trial_code(matched_code):
+                        continue
+                    return matched_code, data.get('description', '设备恢复')
             except Exception:
                 continue
 
@@ -245,13 +262,18 @@ def reactivate_device() -> tuple:
     return False, '未找到与该设备匹配的激活记录，请重新输入激活码。'
 
 
-def _do_activate(code, description, fingerprint=None, is_reactivation=False) -> tuple:
+def _do_activate(code, description, fingerprint=None, is_reactivation=False, code_type='regular') -> tuple:
     """执行激活（本地 + 远程标记已使用）"""
     try:
         if fingerprint is None:
             fingerprint = _get_device_fingerprint()
         device_name = _get_device_name()
         now = datetime.now().isoformat()
+
+        # 计算过期时间（试用码）
+        expires_at = None
+        if code_type == 'trial':
+            expires_at = (datetime.now() + timedelta(days=TRIAL_DAYS)).isoformat()
 
         # 1. 本地激活
         data = {
@@ -262,6 +284,8 @@ def _do_activate(code, description, fingerprint=None, is_reactivation=False) -> 
             'device_name': device_name,
             'activated_at': now,
             'reactivation': is_reactivation,
+            'type': code_type,
+            'expires_at': expires_at,
         }
         os.makedirs(os.path.dirname(_ACTIVATION_FILE), exist_ok=True)
         with open(_ACTIVATION_FILE, 'w', encoding='utf-8') as f:
@@ -368,3 +392,68 @@ def _get_local_activation_info() -> dict:
     except Exception:
         pass
     return {}
+
+
+# --- 试用码逻辑 ---
+
+def is_trial_code(code: str) -> bool:
+    """判断是否为试用激活码"""
+    return code.strip().startswith(TRIAL_CODE_PREFIX)
+
+
+def is_trial_active() -> bool:
+    """检查当前是否为有效的试用激活"""
+    info = _get_local_activation_info()
+    if not info or info.get('type') != 'trial':
+        return False
+    expires_at = info.get('expires_at')
+    if not expires_at:
+        return False
+    try:
+        expire_dt = datetime.fromisoformat(expires_at)
+        return datetime.now() < expire_dt
+    except Exception:
+        return False
+
+
+def get_remaining_days() -> int:
+    """获取试用剩余天数，返回 -1 表示非试用或已过期"""
+    info = _get_local_activation_info()
+    if info.get('type') != 'trial':
+        return -1
+    expires_at = info.get('expires_at')
+    if not expires_at:
+        return -1
+    try:
+        expire_dt = datetime.fromisoformat(expires_at)
+        remaining = (expire_dt - datetime.now()).total_seconds() / 86400
+        return max(0, int(remaining))
+    except Exception:
+        return -1
+
+
+def is_ollama_allowed() -> bool:
+    """检查是否允许使用 Ollama 引擎"""
+    info = _get_local_activation_info()
+    # 试用版禁用 Ollama
+    if info.get('type') == 'trial':
+        return False
+    return info.get('activated', False)
+
+
+def check_trial_expired() -> tuple:
+    """检查试用是否过期，返回 (expired, message)"""
+    info = _get_local_activation_info()
+    if info.get('type') != 'trial':
+        return False, ''
+    expires_at = info.get('expires_at')
+    if not expires_at:
+        return False, ''
+    try:
+        from datetime import datetime
+        expire_dt = datetime.fromisoformat(expires_at)
+        if datetime.now() >= expire_dt:
+            return True, '试用已过期，请购买正式版激活码'
+        return False, ''
+    except Exception:
+        return False, ''

@@ -8,7 +8,7 @@ import os
 import json
 import random
 import string
-from datetime import datetime
+from datetime import datetime, timedelta
 
 # codes 目录位于 dev_toolkit 目录下
 _DIR = os.path.dirname(os.path.abspath(__file__))
@@ -60,7 +60,8 @@ def generate_codes(count: int, length: int = 5, description: str = "") -> list:
             "used_at": None,
             "device_fingerprint": None,
             "device_name": None,
-            "activated_at": None
+            "activated_at": None,
+            "type": "regular",
         }
         _save_code_file(code, data)
 
@@ -195,7 +196,7 @@ def get_code_count() -> dict:
     获取激活码统计信息
 
     Returns:
-        dict: 包含 total, active, inactive, used, unused 的统计
+        dict: 包含 total, active, inactive, used, unused, trial, regular 的统计
     """
     codes = load_all_codes()
     total = len(codes)
@@ -203,10 +204,110 @@ def get_code_count() -> dict:
     inactive = total - active
     used = sum(1 for c in codes if c.get('used', False))
     unused = total - used
+    trial = sum(1 for c in codes if c.get('type') == 'trial')
+    regular = total - trial
     return {
         'total': total,
         'active': active,
         'inactive': inactive,
         'used': used,
         'unused': unused,
+        'trial': trial,
+        'regular': regular,
     }
+
+
+def generate_trial_codes(count: int, description: str = "30天试用") -> list:
+    """
+    批量生成试用激活码
+    格式: #0000（井号+4位数字）
+
+    Args:
+        count: 生成数量
+        description: 描述文本
+
+    Returns:
+        list: 生成的试用激活码列表
+    """
+    _ensure_codes_dir()
+    existing = _get_existing_codes()
+    result = []
+    attempts = 0
+    max_attempts = count * 1000
+
+    while len(result) < count and attempts < max_attempts:
+        attempts += 1
+        num = random.randint(0, 9999)
+        code = f"#{num:04d}"
+        if code in existing:
+            continue
+        existing.add(code)
+        result.append(code)
+
+    for code in result:
+        data = {
+            "code": code,
+            "description": description,
+            "created": datetime.now().isoformat(),
+            "active": True,
+            "used": False,
+            "used_at": None,
+            "device_fingerprint": None,
+            "device_name": None,
+            "activated_at": None,
+            "type": "trial",
+            "trial_days": 30,
+            "expires_at": None,
+            "renewed_at": None,
+        }
+        _save_code_file(code, data)
+
+    return result
+
+
+def renew_trial_code(code: str, days: int = 30) -> bool:
+    """
+    续期试用激活码
+
+    Args:
+        code: 试用激活码
+        days: 续期天数
+
+    Returns:
+        bool: 是否成功
+    """
+    code = code.strip().upper()
+    data = get_code(code)
+    if data is None:
+        return False
+    if data.get('type') != 'trial':
+        return False
+
+    # 如果已激活，从当前过期时间续期；否则从当前时间开始
+    current_expires = data.get('expires_at')
+    if current_expires:
+        try:
+            base = datetime.fromisoformat(current_expires)
+        except Exception:
+            base = datetime.now()
+    else:
+        base = datetime.now()
+
+    new_expires = (base + timedelta(days=days)).isoformat()
+    data['expires_at'] = new_expires
+    data['renewed_at'] = datetime.now().isoformat()
+    data['trial_days'] = data.get('trial_days', 0) + days
+    _save_code_file(code, data)
+    return True
+
+
+def get_trial_code() -> str:
+    """
+    自动获取一个可用的试用激活码
+    返回激活码字符串，如果没有可用码返回空字符串
+    """
+    codes = load_all_codes()
+    for c in codes:
+        if c.get('type') == 'trial' and c.get('active', True) and not c.get('used', False):
+            return c['code']
+    return ""

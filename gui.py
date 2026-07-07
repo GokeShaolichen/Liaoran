@@ -232,10 +232,17 @@ def _init_and_run(app, splash):
             if is_developer_mode[0]:
                 return True
             try:
-                from utils.activation import is_activated
+                from utils.activation import is_activated, check_trial_expired, deactivate
 
                 if is_activated():
-                    return True
+                    # 检查试用码过期
+                    expired, msg = check_trial_expired()
+                    if expired:
+                        QMessageBox.warning(window, '试用过期', msg)
+                        deactivate()
+                        # 过期后继续弹出激活对话框（不直接返回）
+                    else:
+                        return True
 
                 while not is_activated():
                     dialog = QDialog(window)
@@ -274,10 +281,11 @@ def _init_and_run(app, splash):
                     """)
                     layout = QVBoxLayout(dialog)
 
-                    layout.addWidget(QLabel('首次使用请输入激活码：'))
+                    info_label = QLabel('请输入激活码（5位大写字母+数字，或试用码 #0000）')
+                    layout.addWidget(info_label)
                     code_input = QLineEdit()
-                    code_input.setPlaceholderText(f'{config.ACTIVATION_CODE_LENGTH}位激活码（大写字母+数字）')
-                    code_input.setMaxLength(config.ACTIVATION_CODE_LENGTH)
+                    code_input.setPlaceholderText('5位激活码（大写字母+数字）或试用码 #0000')
+                    code_input.setMaxLength(5)
                     layout.addWidget(code_input)
 
                     status_label = QLabel('')
@@ -427,6 +435,13 @@ def _init_and_run(app, splash):
             if not _check_activation():
                 app.quit()
                 return
+            # 激活通过后，检查 Ollama 权限（试用版禁用 Ollama）
+            try:
+                from utils import activation
+                if not activation.is_ollama_allowed():
+                    config.OLLAMA_ENABLED = False
+            except Exception:
+                pass
             window.show()
             window.raise_()
             window.activateWindow()
