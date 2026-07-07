@@ -535,8 +535,9 @@ LOG_UPLOAD_REMOTE = 'origin'
 LOG_UPLOAD_BRANCH = 'master'
 LOG_UPLOAD_REMOTE_DIR = '_logs'
 LOG_UPLOAD_INTERVAL_SECONDS = 3600  # 每小时检查一次
-LOG_UPLOAD_TOKEN = ''  # 留空则使用仓库配置的凭证
+LOG_UPLOAD_TOKEN = ''  # 留空则使用 remote_config 中的凭证
 LOG_UPLOAD_MAX_FILE_SIZE = 5 * 1024 * 1024  # 单个日志文件最大5MB
+LOG_UPLOAD_REPO_URL = 'https://gitcode.com/awic6688/Liaoran_logs.git'
 
 for dir_path in [OUTPUT_DIR, EXPORT_DIR, LOG_DIR]:
     try:

@@ -25,7 +25,7 @@ from PyQt6.QtWidgets import (
     QLineEdit, QDateEdit, QTextBrowser,
     QCheckBox, QComboBox, QListWidget, QListWidgetItem,
     QHeaderView, QAbstractItemView, QFrame,
-    QLabel, QGridLayout
+    QLabel, QGridLayout, QApplication
 )
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -64,7 +64,7 @@ class GenerationWorker(QThread):
 
     def __init__(self, role_key, exam_id, class_id, subjects, db,
                  abc_lines=None, subject_max_scores=None, use_ollama=True,
-                 ollama_model=None, history_exam_id=None, auto_role='', parent=None):
+                 ollama_model=None, history_exam_id=None, history_exam_ids=None, auto_role='', parent=None):
         super().__init__(parent)
         self.role_key = role_key
         self.exam_id = exam_id
@@ -76,6 +76,9 @@ class GenerationWorker(QThread):
         self.use_ollama = use_ollama
         self.ollama_model = ollama_model or config.DEFAULT_AI_MODEL
         self.history_exam_id = history_exam_id
+        self.history_exam_ids = history_exam_ids or []
+        if history_exam_id and history_exam_id not in self.history_exam_ids:
+            self.history_exam_ids.insert(0, history_exam_id)
         self.auto_role = auto_role
         self.chart_gen = ChartGenerator(role_key)
         self.report_gen = ReportGenerator()
@@ -331,6 +334,18 @@ class GenerationWorker(QThread):
             }
             feedback, error = self.ai_module.generate_student_feedback(student_data, class_avg, history_data)
             if feedback:
+                # 去除重复的 markdown 标题
+                import re
+                lines = feedback.split('\n')
+                seen_titles = set()
+                deduped = []
+                for line in lines:
+                    if re.match(r'^#+\s+', line):
+                        if line in seen_titles:
+                            continue
+                        seen_titles.add(line)
+                    deduped.append(line)
+                feedback = '\n'.join(deduped)
                 return (student_name, feedback)
             else:
                 self.log_message.emit(f"  AI评价失败: {student_name} - {error}")
@@ -357,12 +372,21 @@ class GenerationWorker(QThread):
             # 获取历史对比数据
             history_scores = None
             history_exam = None
-            if self.history_exam_id:
-                try:
-                    history_scores = self.db.get_scores_by_class(self.class_id, self.history_exam_id)
-                    history_exam = self.db.get_exam(self.history_exam_id)
-                except Exception as e:
-                    self.log_message.emit(f"加载历史数据失败: {str(e)}")
+            history_scores_list = []
+            history_exams = []
+            if self.history_exam_ids:
+                for eid in self.history_exam_ids:
+                    try:
+                        hs = self.db.get_scores_by_class(self.class_id, eid)
+                        if hs:
+                            history_scores_list.append(hs)
+                            history_exams.append(self.db.get_exam(eid))
+                    except Exception as e:
+                        self.log_message.emit(f"加载历史数据失败: {str(e)}")
+            # 向后兼容：使用第一个历史考试的数据
+            if history_scores_list:
+                history_scores = history_scores_list[0]
+                history_exam = history_exams[0]
 
             # 计算班级统计数据
             class_avg = self._calc_class_avg(scores)
@@ -481,9 +505,9 @@ class GenerationWorker(QThread):
                     self._update_progress(1)
                     return None
                 try:
-                    if history_scores and any(kw in chart_name for kw in ['趋势', '对比', '变化', '进步', '退步']):
-                        filepath = method(scores, students, exam, class_info,
-                                        history_scores=history_scores, history_exam=history_exam)
+                    if history_scores_list and history_exams and any(kw in chart_name for kw in ['趋势', '对比', '变化', '进步', '退步']):
+                        kwargs = {'history_scores_list': history_scores_list, 'history_exams': history_exams}
+                        filepath = method(scores, students, exam, class_info, **kwargs)
                     else:
                         filepath = method(scores, students, exam, class_info)
                     if filepath:
@@ -582,42 +606,49 @@ class GenerationWorker(QThread):
             return None
 
     def _get_available_charts(self):
-        """根据角色从CHART_VENN_CONFIG获取可用图表列表"""
+        """获取当前角色可用的图表列表"""
+        # 使用 _get_chart_methods 中定义的图表名
+        all_charts = list(self._get_chart_methods().keys())
+
+        # 根据角色过滤
         role_key = self.role_key if self.role_key else 'STUDENT'
-        config_charts = config.CHART_VENN_CONFIG.get(role_key, {}).get('charts', [])
-        if not config_charts:
-            # 回退到chart_gen的默认方法
-            return self.chart_gen.get_available_charts()
-        return config_charts
+        role_charts = config.CHART_VENN_CONFIG.get(role_key, {}).get('charts', [])
+
+        if role_charts:
+            # 只保留当前角色 config 中定义的图表名（且在 _get_chart_methods 中存在）
+            return [name for name in role_charts if name in all_charts]
+
+        # 如果没有角色配置，返回所有可用图表
+        return all_charts
 
     def _get_chart_methods(self):
         """获取图表名称到生成方法的映射"""
         return {
             # 基础图表
-            '成绩排名条形图': lambda sc, st, ex, cl: self._gen_rank_bar(sc, st, ex, cl),
-            'ABC线分布饼图': lambda sc, st, ex, cl: self._gen_abc_pie(sc, st, ex, cl),
-            '班级成绩雷达图': lambda sc, st, ex, cl: self._gen_radar(sc, st, ex, cl),
-            '各科成绩对比': lambda sc, st, ex, cl: self._gen_subject_compare(sc, st, ex, cl),
-            '成绩变化趋势': lambda sc, st, ex, cl: self._gen_trend(sc, st, ex, cl),
-            '成绩散点图': lambda sc, st, ex, cl: self._gen_scatter(sc, st, ex, cl),
-            '成绩箱线图': lambda sc, st, ex, cl: self._gen_boxplot(sc, st, ex, cl),
-            '班级均分仪表盘': lambda sc, st, ex, cl: self._gen_gauge(sc, st, ex, cl),
-            '成绩热力图': lambda sc, st, ex, cl: self._gen_heatmap(sc, st, ex, cl),
-            '分数段分布': lambda sc, st, ex, cl: self._gen_score_dist(sc, st, ex, cl),
-            '班级平均分对比': lambda sc, st, ex, cl: self._gen_class_compare(sc, st, ex, cl),
+            '成绩排名条形图': lambda sc, st, ex, cl, **kw: self._gen_rank_bar(sc, st, ex, cl),
+            'ABC线分布饼图': lambda sc, st, ex, cl, **kw: self._gen_abc_pie(sc, st, ex, cl),
+            '班级成绩雷达图': lambda sc, st, ex, cl, **kw: self._gen_radar(sc, st, ex, cl),
+            '各科成绩对比': lambda sc, st, ex, cl, **kw: self._gen_subject_compare(sc, st, ex, cl),
+            '成绩变化趋势': lambda sc, st, ex, cl, **kw: self._gen_trend(sc, st, ex, cl),
+            '成绩散点图': lambda sc, st, ex, cl, **kw: self._gen_scatter(sc, st, ex, cl),
+            '成绩箱线图': lambda sc, st, ex, cl, **kw: self._gen_boxplot(sc, st, ex, cl),
+            '班级均分仪表盘': lambda sc, st, ex, cl, **kw: self._gen_gauge(sc, st, ex, cl),
+            '成绩热力图': lambda sc, st, ex, cl, **kw: self._gen_heatmap(sc, st, ex, cl),
+            '分数段分布': lambda sc, st, ex, cl, **kw: self._gen_score_dist(sc, st, ex, cl),
+            '班级平均分对比': lambda sc, st, ex, cl, **kw: self._gen_class_compare(sc, st, ex, cl),
             # CHART_VENN_CONFIG 中的图表映射
-            '各科成绩变化曲线': lambda sc, st, ex, cl: self._gen_subject_trend(sc, st, ex, cl),
-            '总分变化曲线': lambda sc, st, ex, cl: self._gen_total_trend(sc, st, ex, cl),
+            '各科成绩变化曲线': lambda sc, st, ex, cl, **kw: self._gen_subject_trend(sc, st, ex, cl, **kw),
+            '总分变化曲线': lambda sc, st, ex, cl, **kw: self._gen_total_trend(sc, st, ex, cl, **kw),
             '汇总变化曲线': lambda sc, st, ex, cl, **kw: self._gen_stacked_line(sc, st, ex, cl, **kw),
-            '各科雷达图': lambda sc, st, ex, cl: self._gen_radar(sc, st, ex, cl),
-            '各科条形图': lambda sc, st, ex, cl: self._gen_subject_compare(sc, st, ex, cl),
-            '各线占比图': lambda sc, st, ex, cl: self._gen_abc_pie(sc, st, ex, cl),
+            '各科雷达图': lambda sc, st, ex, cl, **kw: self._gen_radar(sc, st, ex, cl),
+            '各科条形图': lambda sc, st, ex, cl, **kw: self._gen_subject_compare(sc, st, ex, cl),
+            '各线占比图': lambda sc, st, ex, cl, **kw: self._gen_abc_pie(sc, st, ex, cl),
             '各线率变化图': lambda sc, st, ex, cl, **kw: self._gen_triple_ring(sc, st, ex, cl, **kw),
-            '各科班级对比': lambda sc, st, ex, cl: self._gen_subject_compare(sc, st, ex, cl),
-            '年级成绩雷达图': lambda sc, st, ex, cl: self._gen_grade_radar(sc, st, ex, cl),
-            '年级排名趋势': lambda sc, st, ex, cl: self._gen_grade_rank_trend(sc, st, ex, cl),
-            '年级热力图': lambda sc, st, ex, cl: self._gen_grade_heatmap(sc, st, ex, cl),
-            '年级箱线图': lambda sc, st, ex, cl: self._gen_grade_boxplot(sc, st, ex, cl),
+            '各科班级对比': lambda sc, st, ex, cl, **kw: self._gen_subject_compare(sc, st, ex, cl),
+            '年级成绩雷达图': lambda sc, st, ex, cl, **kw: self._gen_grade_radar(sc, st, ex, cl),
+            '年级排名趋势': lambda sc, st, ex, cl, **kw: self._gen_grade_rank_trend(sc, st, ex, cl),
+            '年级热力图': lambda sc, st, ex, cl, **kw: self._gen_grade_heatmap(sc, st, ex, cl),
+            '年级箱线图': lambda sc, st, ex, cl, **kw: self._gen_grade_boxplot(sc, st, ex, cl),
         }
 
     def _prepare_params(self, exam, class_info):
@@ -732,30 +763,35 @@ class GenerationWorker(QThread):
             return self.chart_gen.generate_teacher_bar_group(subjects, [avgs], ['平均分'], params)
         return None
 
-    def _gen_trend(self, scores, students, exam, class_info, history_scores=None, history_exam=None):
+    def _gen_trend(self, scores, students, exam, class_info, **kwargs):
+        """生成成绩变化趋势图（支持多个历史考试）"""
+        history_scores_list = kwargs.get('history_scores_list', [])
+        history_exams = kwargs.get('history_exams', [])
+
         params = self._prepare_params(exam, class_info)
         # 单考试无趋势时跳过生成
-        if not history_scores or not history_exam:
+        if not history_scores_list or not history_exams:
             return None
-        exams = [history_exam.get('name', '历史考试'), exam.get('name', '本次考试')]
-        subj_scores = {}
-        subj_counts = {}
-        for s in scores:
-            subj = s.get('subject_name', '未知')
-            subj_scores[subj] = subj_scores.get(subj, 0) + s.get('score', 0)
-            subj_counts[subj] = subj_counts.get(subj, 0) + 1
-        hist_subj_scores = {}
-        hist_subj_counts = {}
-        for s in history_scores:
-            subj = s.get('subject_name', '未知')
-            hist_subj_scores[subj] = hist_subj_scores.get(subj, 0) + s.get('score', 0)
-            hist_subj_counts[subj] = hist_subj_counts.get(subj, 0) + 1
-        if subj_scores and hist_subj_scores:
-            avg = sum(subj_scores.values()) / sum(subj_counts.values())
-            hist_avg = sum(hist_subj_scores.values()) / sum(hist_subj_counts.values())
-            total_max = sum(self.subject_max_scores.values()) if self.subject_max_scores else 100
-            return self.chart_gen.generate_teacher_class_trend(exams, [hist_avg, avg], params, max_score=total_max)
-        return None
+
+        # 收集所有考试的班级总平均分
+        all_exam_names = []
+        all_avgs = []
+
+        # 历史考试
+        for hs, he in zip(history_scores_list, history_exams):
+            all_exam_names.append(he.get('name', '历史考试') if he else '历史考试')
+            hist_total = sum(s.get('score', 0) for s in hs)
+            hist_count = len(hs) if hs else 1
+            all_avgs.append(hist_total / hist_count)
+
+        # 本次考试
+        all_exam_names.append(exam.get('name', '本次考试'))
+        total = sum(s.get('score', 0) for s in scores)
+        count = len(scores) if scores else 1
+        all_avgs.append(total / count)
+
+        total_max = sum(self.subject_max_scores.values()) if self.subject_max_scores else 100
+        return self.chart_gen.generate_teacher_class_trend(all_exam_names, all_avgs, params, max_score=total_max)
 
     def _gen_scatter(self, scores, students, exam, class_info):
         params = self._prepare_params(exam, class_info)
@@ -856,72 +892,124 @@ class GenerationWorker(QThread):
         ]
         return self.chart_gen.generate_teacher_score_range_bar(ranges, counts, params)
 
-    def _gen_subject_trend(self, scores, students, exam, class_info, history_scores=None, history_exam=None):
-        """各科成绩变化曲线"""
+    def _gen_subject_trend(self, scores, students, exam, class_info, **kwargs):
+        """各科成绩变化曲线（支持多个历史考试）"""
+        history_scores_list = kwargs.get('history_scores_list', [])
+        history_exams = kwargs.get('history_exams', [])
+
         params = self._prepare_params(exam, class_info)
-        if not history_scores or not history_exam:
+        if not history_scores_list or not history_exams:
             return None
+
         subj_scores = {}
         subj_counts = {}
         for s in scores:
             subj = s.get('subject_name', '未知')
             subj_scores[subj] = subj_scores.get(subj, 0) + s.get('score', 0)
             subj_counts[subj] = subj_counts.get(subj, 0) + 1
-        hist_subj_scores = {}
-        hist_subj_counts = {}
-        for s in history_scores:
-            subj = s.get('subject_name', '未知')
-            hist_subj_scores[subj] = hist_subj_scores.get(subj, 0) + s.get('score', 0)
-            hist_subj_counts[subj] = hist_subj_counts.get(subj, 0) + 1
+
+        # 收集所有历史考试的各科平均分
+        all_exam_avgs = []
+        all_exam_names = []
+
+        for hs, he in zip(history_scores_list, history_exams):
+            all_exam_names.append(he.get('name', '历史考试') if he else '历史考试')
+            hist_subj_scores = {}
+            hist_subj_counts = {}
+            for s in hs:
+                subj = s.get('subject_name', '未知')
+                hist_subj_scores[subj] = hist_subj_scores.get(subj, 0) + s.get('score', 0)
+                hist_subj_counts[subj] = hist_subj_counts.get(subj, 0) + 1
+            subjects = sorted(set(list(subj_scores.keys()) + list(hist_subj_scores.keys())))[:8]
+            hist_avgs = [hist_subj_scores.get(s, 0) / max(hist_subj_counts.get(s, 1), 1) for s in subjects]
+            all_exam_avgs.append(hist_avgs)
+
         subjects = sorted(set(list(subj_scores.keys()) + list(hist_subj_scores.keys())))[:8]
         if not subjects:
             return None
         current_avgs = [subj_scores.get(s, 0) / max(subj_counts.get(s, 1), 1) for s in subjects]
-        hist_avgs = [hist_subj_scores.get(s, 0) / max(hist_subj_counts.get(s, 1), 1) for s in subjects]
-        exams = [history_exam.get('name', '历史考试'), exam.get('name', '本次考试')]
-        return self.chart_gen.generate_teacher_bar_group(subjects, [hist_avgs, current_avgs], exams, params)
+        all_exam_names.append(exam.get('name', '本次考试'))
+        all_exam_avgs.append(current_avgs)
 
-    def _gen_total_trend(self, scores, students, exam, class_info, history_scores=None, history_exam=None):
-        """总分变化曲线"""
+        return self.chart_gen.generate_teacher_bar_group(subjects, all_exam_avgs, all_exam_names, params)
+
+    def _gen_total_trend(self, scores, students, exam, class_info, **kwargs):
+        """总分变化曲线（支持多个历史考试）"""
+        history_scores_list = kwargs.get('history_scores_list', [])
+        history_exams = kwargs.get('history_exams', [])
+
         params = self._prepare_params(exam, class_info)
-        if not history_scores or not history_exam:
+        if not history_scores_list or not history_exams:
             return None
-        total = sum(s.get('score', 0) for s in scores)
-        hist_total = sum(s.get('score', 0) for s in history_scores)
-        exams = [history_exam.get('name', '历史考试'), exam.get('name', '本次考试')]
+
+        all_exam_names = []
+        all_totals = []
+
+        for hs, he in zip(history_scores_list, history_exams):
+            all_exam_names.append(he.get('name', '历史考试') if he else '历史考试')
+            all_totals.append(sum(s.get('score', 0) for s in hs))
+
+        all_exam_names.append(exam.get('name', '本次考试'))
+        all_totals.append(sum(s.get('score', 0) for s in scores))
+
         total_max = sum(self.subject_max_scores.values()) if self.subject_max_scores else 100
-        return self.chart_gen.generate_teacher_class_trend(exams, [hist_total, total], params, max_score=total_max)
+        return self.chart_gen.generate_teacher_class_trend(all_exam_names, all_totals, params, max_score=total_max)
 
-    def _gen_summary_trend(self, scores, students, exam, class_info, history_scores=None, history_exam=None):
-        """汇总变化曲线"""
+    def _gen_summary_trend(self, scores, students, exam, class_info, **kwargs):
+        """汇总变化曲线（支持多个历史考试）"""
+        history_scores_list = kwargs.get('history_scores_list', [])
+        history_exams = kwargs.get('history_exams', [])
+
         params = self._prepare_params(exam, class_info)
-        if not history_scores or not history_exam:
+        if not history_scores_list or not history_exams:
             return None
+
         subj_scores = {}
         subj_counts = {}
         for s in scores:
             subj = s.get('subject_name', '未知')
             subj_scores[subj] = subj_scores.get(subj, 0) + s.get('score', 0)
             subj_counts[subj] = subj_counts.get(subj, 0) + 1
-        hist_subj_scores = {}
-        hist_subj_counts = {}
-        for s in history_scores:
-            subj = s.get('subject_name', '未知')
-            hist_subj_scores[subj] = hist_subj_scores.get(subj, 0) + s.get('score', 0)
-            hist_subj_counts[subj] = hist_subj_counts.get(subj, 0) + 1
+
+        # 收集所有历史考试的各科平均分
+        all_exam_avgs = []
+        all_exam_names = []
+
+        for hs, he in zip(history_scores_list, history_exams):
+            all_exam_names.append(he.get('name', '历史考试') if he else '历史考试')
+            hist_subj_scores = {}
+            hist_subj_counts = {}
+            for s in hs:
+                subj = s.get('subject_name', '未知')
+                hist_subj_scores[subj] = hist_subj_scores.get(subj, 0) + s.get('score', 0)
+                hist_subj_counts[subj] = hist_subj_counts.get(subj, 0) + 1
+            subjects = sorted(set(list(subj_scores.keys()) + list(hist_subj_scores.keys())))[:8]
+            hist_avgs = [hist_subj_scores.get(s, 0) / max(hist_subj_counts.get(s, 1), 1) for s in subjects]
+            all_exam_avgs.append(hist_avgs)
+
         subjects = sorted(set(list(subj_scores.keys()) + list(hist_subj_scores.keys())))[:8]
         if not subjects:
             return None
         current_avgs = [subj_scores.get(s, 0) / max(subj_counts.get(s, 1), 1) for s in subjects]
-        hist_avgs = [hist_subj_scores.get(s, 0) / max(hist_subj_counts.get(s, 1), 1) for s in subjects]
-        exams = [history_exam.get('name', '历史考试'), exam.get('name', '本次考试')]
-        return self.chart_gen.generate_teacher_line_graph(exams, [hist_avgs, current_avgs], subjects, params)
+        all_exam_names.append(exam.get('name', '本次考试'))
+        all_exam_avgs.append(current_avgs)
 
-    def _gen_abc_trend(self, scores, students, exam, class_info, history_scores=None, history_exam=None):
-        """各线率变化图"""
+        # 转置：按科目组织数据
+        scores_list = []
+        for i, subj in enumerate(subjects):
+            scores_list.append([exam_avgs[i] for exam_avgs in all_exam_avgs])
+
+        return self.chart_gen.generate_teacher_line_graph(all_exam_names, scores_list, subjects, params)
+
+    def _gen_abc_trend(self, scores, students, exam, class_info, **kwargs):
+        """各线率变化图（支持多个历史考试）"""
+        history_scores_list = kwargs.get('history_scores_list', [])
+        history_exams = kwargs.get('history_exams', [])
+
         params = self._prepare_params(exam, class_info)
-        if not history_scores or not history_exam:
+        if not history_scores_list or not history_exams:
             return None
+
         first_subj = None
         subj_scores = {}
         for s in scores:
@@ -931,12 +1019,7 @@ class GenerationWorker(QThread):
             if subj not in subj_scores:
                 subj_scores[subj] = []
             subj_scores[subj].append(s.get('score', 0))
-        hist_subj_scores = {}
-        for s in history_scores:
-            subj = s.get('subject_name', '未知')
-            if subj not in hist_subj_scores:
-                hist_subj_scores[subj] = []
-            hist_subj_scores[subj].append(s.get('score', 0))
+
         if not first_subj or first_subj not in subj_scores:
             return None
         max_score = self.subject_max_scores.get(first_subj, 100)
@@ -950,24 +1033,51 @@ class GenerationWorker(QThread):
             c = sum(1 for x in data if c_line <= x < b_line)
             return a, b, c
 
+        all_a, all_b, all_c = [], [], []
+        all_exam_names = []
+
+        for hs, he in zip(history_scores_list, history_exams):
+            all_exam_names.append(he.get('name', '历史考试') if he else '历史考试')
+            hist_subj_scores = {}
+            for s in hs:
+                subj = s.get('subject_name', '未知')
+                if subj not in hist_subj_scores:
+                    hist_subj_scores[subj] = []
+                hist_subj_scores[subj].append(s.get('score', 0))
+            hist_a, hist_b, hist_c = count_abc(hist_subj_scores.get(first_subj, []))
+            all_a.append(hist_a)
+            all_b.append(hist_b)
+            all_c.append(hist_c)
+
         curr_a, curr_b, curr_c = count_abc(subj_scores[first_subj])
-        hist_a, hist_b, hist_c = count_abc(hist_subj_scores.get(first_subj, []))
-        if not hist_subj_scores.get(first_subj):
-            return None
-        exams = [history_exam.get('name', '历史考试'), exam.get('name', '本次考试')]
-        return self.chart_gen.generate_teacher_line_counts(exams, [hist_a, curr_a], [hist_b, curr_b], [hist_c, curr_c], params)
+        all_exam_names.append(exam.get('name', '本次考试'))
+        all_a.append(curr_a)
+        all_b.append(curr_b)
+        all_c.append(curr_c)
+
+        return self.chart_gen.generate_teacher_line_counts(all_exam_names, all_a, all_b, all_c, params)
 
     def _gen_grade_radar(self, scores, students, exam, class_info):
         """年级成绩雷达图（复用班级雷达图）"""
         return self._gen_radar(scores, students, exam, class_info)
 
-    def _gen_grade_rank_trend(self, scores, students, exam, class_info, history_scores=None, history_exam=None):
-        """年级排名趋势"""
+    def _gen_grade_rank_trend(self, scores, students, exam, class_info, **kwargs):
+        """年级排名趋势（支持多个历史考试）"""
+        history_scores_list = kwargs.get('history_scores_list', [])
+        history_exams = kwargs.get('history_exams', [])
+
         params = self._prepare_params(exam, class_info)
-        if not history_scores or not history_exam:
+        if not history_scores_list or not history_exams:
             return None
-        exams = [history_exam.get('name', '历史考试'), exam.get('name', '本次考试')]
-        return self.chart_gen.generate_teacher_rank_change(exams, [0, 0], params)
+
+        all_exam_names = []
+        for he in history_exams:
+            all_exam_names.append(he.get('name', '历史考试') if he else '历史考试')
+        all_exam_names.append(exam.get('name', '本次考试'))
+
+        # 排名数据暂不可用，使用占位符
+        ranks = [0] * len(all_exam_names)
+        return self.chart_gen.generate_teacher_rank_change(all_exam_names, ranks, params)
 
     def _gen_grade_heatmap(self, scores, students, exam, class_info):
         """年级热力图（复用班级热力图）"""
@@ -977,11 +1087,15 @@ class GenerationWorker(QThread):
         """年级箱线图（复用班级箱线图）"""
         return self._gen_boxplot(scores, students, exam, class_info)
 
-    def _gen_stacked_line(self, scores, students, exam, class_info, history_scores=None, history_exam=None):
-        """汇总变化曲线 - 堆叠折线图"""
+    def _gen_stacked_line(self, scores, students, exam, class_info, **kwargs):
+        """汇总变化曲线 - 堆叠折线图（支持多个历史考试）"""
+        history_scores_list = kwargs.get('history_scores_list', [])
+        history_exams = kwargs.get('history_exams', [])
+
         params = self._prepare_params(exam, class_info)
-        if not history_scores or not history_exam:
+        if not history_scores_list or not history_exams:
             return None
+
         # 收集各科成绩数据
         subj_scores = {}
         for s in scores:
@@ -989,27 +1103,43 @@ class GenerationWorker(QThread):
             if subj not in subj_scores:
                 subj_scores[subj] = []
             subj_scores[subj].append(s.get('score', 0))
-        hist_subj_scores = {}
-        for s in history_scores:
-            subj = s.get('subject_name', '未知')
-            if subj not in hist_subj_scores:
-                hist_subj_scores[subj] = []
-            hist_subj_scores[subj].append(s.get('score', 0))
-        subjects = sorted(set(list(subj_scores.keys()) + list(hist_subj_scores.keys())))[:8]
-        exam_names = [history_exam.get('name', '历史'), exam.get('name', '本次')]
+
+        subjects = sorted(list(subj_scores.keys()))[:8]
+        exam_names = []
         scores_data = {}
         for subj in subjects:
-            curr_avg = sum(subj_scores.get(subj, [0])) / max(len(subj_scores.get(subj, [1])), 1)
-            hist_avg = sum(hist_subj_scores.get(subj, [0])) / max(len(hist_subj_scores.get(subj, [1])), 1)
-            scores_data[subj] = [round(hist_avg, 1), round(curr_avg, 1)]
+            scores_data[subj] = []
+
+        for hs, he in zip(history_scores_list, history_exams):
+            exam_names.append(he.get('name', '历史') if he else '历史')
+            hist_subj_scores = {}
+            for s in hs:
+                subj = s.get('subject_name', '未知')
+                if subj not in hist_subj_scores:
+                    hist_subj_scores[subj] = []
+                hist_subj_scores[subj].append(s.get('score', 0))
+            for subj in subjects:
+                data = hist_subj_scores.get(subj, [0])
+                avg = sum(data) / max(len(data), 1)
+                scores_data[subj].append(round(avg, 1))
+
+        exam_names.append(exam.get('name', '本次'))
+        for subj in subjects:
+            data = subj_scores.get(subj, [0])
+            avg = sum(data) / max(len(data), 1)
+            scores_data[subj].append(round(avg, 1))
+
         return self.chart_gen.generate_stacked_line_chart(scores_data, subjects, exam_names, f"{params.get('班级','')}汇总变化曲线")
 
-    def _gen_triple_ring(self, scores, students, exam, class_info, history_scores=None, history_exam=None):
-        """各线率变化图 - 三环饼图"""
+    def _gen_triple_ring(self, scores, students, exam, class_info, **kwargs):
+        """各线率变化图 - 三环饼图（支持多个历史考试，取最近两次）"""
+        history_scores_list = kwargs.get('history_scores_list', [])
+        history_exams = kwargs.get('history_exams', [])
+
         params = self._prepare_params(exam, class_info)
-        if not history_scores or not history_exam:
+        if not history_scores_list or not history_exams:
             return None
-        # 需要前两次历史数据，目前只有一组历史，简化处理
+
         first_subj = None
         for s in scores:
             first_subj = s.get('subject_name', '未知')
@@ -1029,11 +1159,20 @@ class GenerationWorker(QThread):
             return {'A线': a, 'B线': b, 'C线': c, 'C线以下': d}
 
         curr_scores = [s.get('score', 0) for s in scores if s.get('subject_name') == first_subj]
-        hist_scores = [s.get('score', 0) for s in history_scores if s.get('subject_name') == first_subj]
-
         current_data = list(count_abc(curr_scores).items())
-        last_data = list(count_abc(hist_scores).items())
-        previous_data = list(count_abc(hist_scores).items())  # 只有两组数据，复用
+
+        # 取最近的历史数据
+        last_hs = history_scores_list[-1]
+        last_scores = [s.get('score', 0) for s in last_hs if s.get('subject_name') == first_subj]
+        last_data = list(count_abc(last_scores).items())
+
+        # 如果有两个或以上历史考试，取倒数第二个；否则复用最后一个
+        if len(history_scores_list) >= 2:
+            prev_hs = history_scores_list[-2]
+            prev_scores = [s.get('score', 0) for s in prev_hs if s.get('subject_name') == first_subj]
+            previous_data = list(count_abc(prev_scores).items())
+        else:
+            previous_data = list(count_abc(last_scores).items())
 
         return self.chart_gen.generate_triple_ring_pie(current_data, last_data, previous_data, f"{params.get('班级','')}各线率变化")
 
@@ -1072,6 +1211,28 @@ class GenerationWorker(QThread):
             report_data['scores'] = subj_avgs
             report_data['max_scores'] = subj_max
             report_data['min_scores'] = subj_min
+
+        # 为教师角色添加班级统计数据
+        if 'class_stats' in includes:
+            stats = {}
+            for subj in subj_avgs:
+                vals = [s.get('score', 0) for s in scores if s.get('subject_name', '未知') == subj]
+                if vals:
+                    import statistics
+                    mean_val = statistics.mean(vals)
+                    median_val = statistics.median(vals)
+                    stdev_val = statistics.stdev(vals) if len(vals) > 1 else 0
+                    pass_rate = sum(1 for v in vals if v >= 60) / len(vals) * 100 if vals else 0
+                    stats[subj] = {
+                        'mean': round(mean_val, 2),
+                        'median': round(median_val, 2),
+                        'max': round(max(vals), 2),
+                        'min': round(min(vals), 2),
+                        'stdev': round(stdev_val, 2),
+                        'count': len(vals),
+                        'pass_rate': round(pass_rate, 2),
+                    }
+            report_data['stats'] = stats
 
         return report_data
 
@@ -1436,33 +1597,37 @@ class WorkflowScreen(QWidget):
         self.file_path_label.setText(file_path)
         self.file_path_label.setStyleSheet(f"color: {TEXT_PRIMARY};")
 
-        # 读取Excel
-        df, error = self.excel_reader.read_excel(file_path)
-        if error:
-            QMessageBox.critical(self, '读取失败', error)
-            return
+        # 读取Excel（显示等待光标避免界面卡死）
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            df, error = self.excel_reader.read_excel(file_path)
+            if error:
+                QMessageBox.critical(self, '读取失败', error)
+                return
 
-        self.current_df = df
+            self.current_df = df
 
-        # 检测结构
-        structure = self.excel_reader.auto_detect_table(df)
-        self.current_structure = structure
+            # 检测结构
+            structure = self.excel_reader.auto_detect_table(df)
+            self.current_structure = structure
 
-        # 显示预览
-        self._update_preview_table(df)
+            # 显示预览
+            self._update_preview_table(df)
 
-        # 显示结构信息
-        self._update_structure_info(structure)
+            # 显示结构信息
+            self._update_structure_info(structure)
 
-        # 验证结构
-        issues = self.excel_reader.validate_table_structure(df, structure)
-        if issues:
-            issue_text = '\n'.join([f'- {issue}' for issue in issues])
-            QMessageBox.warning(self, '数据验证警告',
-                                f'检测到以下问题：\n\n{issue_text}\n\n请检查数据格式。')
+            # 验证结构
+            issues = self.excel_reader.validate_table_structure(df, structure)
+            if issues:
+                issue_text = '\n'.join([f'- {issue}' for issue in issues])
+                QMessageBox.warning(self, '数据验证警告',
+                                    f'检测到以下问题：\n\n{issue_text}\n\n请检查数据格式。')
 
-        self.step1_next_btn.setEnabled(True)
-        self.logger.info(f"导入文件: {file_path}, 结构置信度: {structure['confidence']}")
+            self.step1_next_btn.setEnabled(True)
+            self.logger.info(f"导入文件: {file_path}, 结构置信度: {structure['confidence']}")
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def _update_preview_table(self, df):
         preview_df = df.head(10)
@@ -1633,6 +1798,7 @@ class WorkflowScreen(QWidget):
             QMessageBox.warning(self, '输入错误', '请输入班级名称')
             return
 
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             # 清理数据
             df_clean = self.excel_reader.clean_data(self.current_df, self.current_structure)
@@ -1697,6 +1863,8 @@ class WorkflowScreen(QWidget):
         except Exception as e:
             self.logger.error(f"导入失败: {e}")
             QMessageBox.critical(self, '导入失败', f'数据导入失败:\n{str(e)}')
+        finally:
+            QApplication.restoreOverrideCursor()
 
     # =====================================================================
     # 步骤3 - 设置配置
@@ -2087,6 +2255,11 @@ class WorkflowScreen(QWidget):
         self.deploy_ollama_btn = create_button('自动部署 Ollama', bg_color=ACCENT_LIGHT, font_size=13, height=36)
         self.deploy_ollama_btn.clicked.connect(self._deploy_ollama)
         deploy_btn_layout.addWidget(self.deploy_ollama_btn)
+
+        self.ai_cancel_btn = create_button('不使用 Ollama', bg_color=ERROR, font_size=12, height=32)
+        self.ai_cancel_btn.clicked.connect(self._on_cancel_ollama)
+        deploy_btn_layout.addWidget(self.ai_cancel_btn)
+
         deploy_btn_layout.addStretch()
         mode_layout.addLayout(deploy_btn_layout)
 
@@ -2153,6 +2326,15 @@ class WorkflowScreen(QWidget):
         self.use_ollama = use_ollama
         self.ollama_config_widget.setVisible(use_ollama)
         self.offline_hint_label.setVisible(not use_ollama)
+
+    def _on_cancel_ollama(self):
+        """取消使用 Ollama"""
+        self.use_ollama = False
+        self.use_ollama_checkbox.setChecked(False)
+        self.ollama_status_label.setText('已跳过 Ollama，将使用模板评价代替AI评价')
+        self.ollama_status_label.setStyleSheet(f"color: {TEXT_MUTED};")
+        self.ai_cancel_btn.setEnabled(False)
+        self.ai_cancel_btn.setText('已跳过')
 
     def _deploy_ollama(self):
         """在步骤4中手动部署Ollama"""
@@ -2261,17 +2443,23 @@ class WorkflowScreen(QWidget):
         class_layout.addWidget(self.class_combo)
         config_layout.addLayout(class_layout)
 
-        history_layout = QVBoxLayout()
+        history_layout = QHBoxLayout()
         history_layout.addWidget(create_label('对比考试', size=11))
-        self.history_combo = QComboBox()
-        self.history_combo.setMinimumHeight(28)
-        self.history_combo.addItem('无')
-        self.history_combo.setStyleSheet(f"""
-            QComboBox {{ background-color: {BG_SECONDARY}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER}; border-radius: {RADIUS_SM}px; padding: 2px 6px; font-size: 11px; }}
-            QComboBox::drop-down {{ border: none; }}
-            QComboBox QAbstractItemView {{ background-color: {BG_SECONDARY}; color: {TEXT_PRIMARY}; selection-background-color: {ACCENT}; }}
-        """)
-        history_layout.addWidget(self.history_combo)
+        self.history_combos = []
+        for i in range(5):
+            history_layout.addWidget(create_label(f'{i+1}:', size=11))
+            combo = QComboBox()
+            combo.setMinimumHeight(28)
+            combo.setMinimumWidth(120)
+            combo.addItem('无')
+            combo.setStyleSheet(f"""
+                QComboBox {{ background-color: {BG_SECONDARY}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER}; border-radius: {RADIUS_SM}px; padding: 4px 8px; font-size: 12px; }}
+                QComboBox::drop-down {{ border: none; }}
+                QComboBox QAbstractItemView {{ background-color: {BG_SECONDARY}; color: {TEXT_PRIMARY}; selection-background-color: {ACCENT}; border: 1px solid {BORDER}; }}
+            """)
+            history_layout.addWidget(combo)
+            self.history_combos.append(combo)
+        history_layout.addStretch()
         config_layout.addLayout(history_layout)
 
         refresh_btn = create_button('刷新', bg_color=BG_CARD, font_size=10, height=26)
@@ -2306,6 +2494,7 @@ class WorkflowScreen(QWidget):
 
         # 日志+结果（合并为一个紧凑区域）
         results_card = create_card()
+        results_card.setMaximumHeight(400)
         results_layout = QVBoxLayout()
         results_layout.setSpacing(SPACING_SM)
 
@@ -2354,8 +2543,9 @@ class WorkflowScreen(QWidget):
         try:
             self.grade_combo.clear()
             self.class_combo.clear()
-            self.history_combo.clear()
-            self.history_combo.addItem('无')
+            for combo in self.history_combos:
+                combo.clear()
+                combo.addItem('无')
 
             # 获取所有年级（去重）
             classes = self.db.get_all_classes()
@@ -2369,9 +2559,10 @@ class WorkflowScreen(QWidget):
 
             # 获取所有考试（作为历史对比选项）
             exams = self.db.get_all_exams()
-            for e in exams:
-                display = f"{e.get('name', '')} ({e.get('date', '')})"
-                self.history_combo.addItem(display, e.get('id'))
+            for combo in self.history_combos:
+                for e in exams:
+                    display = f"{e.get('name', '')} ({e.get('date', '')})"
+                    combo.addItem(display, e.get('id'))
 
             # 如果有当前导入的数据，默认选中
             if self.class_id:
@@ -2435,8 +2626,15 @@ class WorkflowScreen(QWidget):
 
         # 获取历史对比考试ID
         history_exam_id = None
-        if self.history_combo.currentIndex() > 0:
-            history_exam_id = self.history_combo.currentData()
+        self.history_exam_ids = []
+        for combo in self.history_combos:
+            if combo.currentIndex() > 0:
+                eid = combo.currentData()
+                if eid and eid not in self.history_exam_ids:
+                    self.history_exam_ids.append(eid)
+        # 向后兼容：第一个作为 history_exam_id
+        if self.history_exam_ids:
+            history_exam_id = self.history_exam_ids[0]
 
         # 确保配置已收集
         self._collect_step3_config()
@@ -2467,6 +2665,7 @@ class WorkflowScreen(QWidget):
             use_ollama=self.use_ollama,
             ollama_model=self.selected_ollama_model,
             history_exam_id=history_exam_id,
+            history_exam_ids=self.history_exam_ids,
             auto_role=self.auto_role,
             parent=self
         )

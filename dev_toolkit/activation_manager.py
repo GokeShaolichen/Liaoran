@@ -20,7 +20,7 @@ def _ensure_codes_dir():
     os.makedirs(CODES_DIR, exist_ok=True)
 
 
-def generate_codes(count: int, length: int = 5) -> list:
+def generate_codes(count: int, length: int = 5, description: str = "") -> list:
     """
     批量生成激活码
     格式: 大写字母 + 数字，指定长度
@@ -29,6 +29,7 @@ def generate_codes(count: int, length: int = 5) -> list:
     Args:
         count: 生成数量
         length: 激活码长度（默认5位）
+        description: 激活码描述文本（可选）
 
     Returns:
         list: 生成的激活码列表
@@ -50,7 +51,18 @@ def generate_codes(count: int, length: int = 5) -> list:
 
     # 保存每个激活码为独立的 JSON 文件
     for code in result:
-        _save_code_file(code)
+        data = {
+            "code": code,
+            "description": description,
+            "created": datetime.now().isoformat(),
+            "active": True,
+            "used": False,
+            "used_at": None,
+            "device_fingerprint": None,
+            "device_name": None,
+            "activated_at": None
+        }
+        _save_code_file(code, data)
 
     return result
 

@@ -48,6 +48,11 @@ class OllamaManager:
         self.ollama_bin = self._get_bin_path()
         self.models_dir = self._get_models_dir()
 
+        # 断线检测相关
+        self._health_check_running = False
+        self._is_running_flag = False
+        self._status_callback = None
+
     def _detect_arch(self):
         """检测CPU架构"""
         try:
@@ -293,7 +298,7 @@ class OllamaManager:
         return github_base
 
     def _download_file(self, url, callback=None):
-        """流式下载文件（支持大文件）"""
+        """流式下载文件（支持大文件，含下载速度显示）"""
         import tempfile
         filename = os.path.basename(url)
         # 下载到临时文件
@@ -307,6 +312,8 @@ class OllamaManager:
             total = int(resp.headers.get('content-length', 0))
             downloaded = 0
             last_report = 0
+            last_size = 0
+            last_time = time.time()
 
             with open(temp_path, 'wb') as f:
                 for chunk in resp.iter_content(chunk_size=65536):  # 64KB chunks
@@ -320,8 +327,17 @@ class OllamaManager:
                                 last_report = progress
                                 mb = downloaded / (1024 * 1024)
                                 total_mb = total / (1024 * 1024)
+                                # 计算下载速度
+                                now = time.time()
+                                speed = (downloaded - last_size) / (now - last_time) / 1024 / 1024 if now > last_time else 0
+                                last_size = downloaded
+                                last_time = now
+                                if speed > 0.1:
+                                    speed_str = f"{speed:.1f}MB/s"
+                                else:
+                                    speed_str = f"{speed*1024:.0f}KB/s"
                                 callback("downloading", progress,
-                                         f"下载中 {mb:.0f}MB/{total_mb:.0f}MB")
+                                         f"下载中 {mb:.0f}MB/{total_mb:.0f}MB ({speed_str})")
 
             return str(temp_path)
         except Exception as e:
@@ -469,6 +485,44 @@ class OllamaManager:
             return "[错误] 推理超时"
         except Exception as e:
             return f"[错误] 推理失败: {e}"
+
+    # ==================== 断线检测 ====================
+
+    def _check_running_internal(self) -> bool:
+        """内部方法：检查Ollama是否运行（不依赖requests超时阻塞）"""
+        try:
+            resp = requests.get(f"{config.OLLAMA_BASE_URL}/api/tags", timeout=3)
+            return resp.status_code == 200
+        except Exception:
+            return False
+
+    def start_health_check(self, callback=None):
+        """启动后台心跳检测 Ollama 服务状态"""
+        import threading
+        self._status_callback = callback
+        self._health_check_running = True
+        self._is_running_flag = self._check_running_internal()
+
+        def _check():
+            while self._health_check_running:
+                time.sleep(10)
+                if not self._health_check_running:
+                    break
+                was_running = self._is_running_flag
+                self._is_running_flag = self._check_running_internal()
+                if was_running and not self._is_running_flag:
+                    try:
+                        if self._status_callback:
+                            self._status_callback("disconnected", 0, "Ollama 服务断开")
+                    except Exception:
+                        pass
+
+        t = threading.Thread(target=_check, daemon=True)
+        t.start()
+
+    def stop_health_check(self):
+        """停止后台心跳检测"""
+        self._health_check_running = False
 
 
 # 全局实例

@@ -7,15 +7,17 @@
 import sys
 import os
 import threading
+import tempfile
+import shutil
 
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QLineEdit, QTableWidget, QTableWidgetItem,
     QHeaderView, QMessageBox, QDialog, QSpinBox, QTextEdit,
-    QAbstractItemView, QFileDialog, QGroupBox, QFrame
+    QAbstractItemView, QFileDialog, QComboBox, QFrame
 )
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
-from PyQt6.QtGui import QFont, QColor, QAction, QIcon
+from PyQt6.QtGui import QFont, QColor, QIcon
 
 # 尝试从主项目导入样式变量，失败则使用本地定义
 try:
@@ -167,9 +169,9 @@ except Exception:
 
 from activation_manager import (
     generate_codes, load_all_codes, get_code, set_active,
-    delete_code, get_code_count, CODES_DIR
+    delete_code, CODES_DIR
 )
-from git_sync import push_codes, pull_codes
+from git_sync import push_codes, pull_codes, _git_run, REMOTE_URL_WITH_TOKEN, BRANCH_NAME
 
 
 # ============================================================
@@ -208,8 +210,12 @@ class DevToolkitWindow(QMainWindow):
         self.resize(1100, 780)
 
         self._current_codes = []  # 当前加载的激活码列表
+        self._not_pushed = set()  # 本地新建、尚未推送到远程的激活码集合
+        self._filter_type = "all"  # 当前筛选类型
+        self._displayed_codes = []  # 当前表格中显示的激活码列表（过滤后）
 
         self._init_ui()
+        self._load_all_codes()
         self._refresh_table()
 
     # ---- UI 初始化 ----
@@ -259,7 +265,7 @@ class DevToolkitWindow(QMainWindow):
         self._btn_refresh = create_chinese_button(
             "刷新列表", font_size=13, height=38
         )
-        self._btn_refresh.clicked.connect(self._refresh_table)
+        self._btn_refresh.clicked.connect(self._on_refresh)
         ops_layout.addWidget(self._btn_refresh)
 
         ops_layout.addStretch()
@@ -276,6 +282,13 @@ class DevToolkitWindow(QMainWindow):
         )
         self._btn_pull.clicked.connect(self._on_pull)
         ops_layout.addWidget(self._btn_pull)
+
+        # 日志仓库管理按钮
+        self._btn_logs = create_chinese_button(
+            "日志仓库管理", bg_color=ACCENT_LIGHT, font_size=13, height=38
+        )
+        self._btn_logs.clicked.connect(self._on_log_repo)
+        ops_layout.addWidget(self._btn_logs)
 
         main_layout.addLayout(ops_layout)
 
@@ -307,6 +320,51 @@ class DevToolkitWindow(QMainWindow):
         """)
         search_layout.addWidget(self._search_input, 1)
 
+        # 筛选下拉框
+        filter_label = create_chinese_label(
+            "筛选:", size=13, color=TEXT_SECONDARY
+        )
+        search_layout.addWidget(filter_label)
+
+        self._filter_combo = QComboBox()
+        self._filter_combo.addItems(["全部", "可用", "已启用", "已禁用", "已使用", "未使用", "未推送"])
+        self._filter_combo.setFixedHeight(36)
+        self._filter_combo.setMinimumWidth(90)
+        self._filter_combo.setStyleSheet(f"""
+            QComboBox {{
+                background-color: {BG_SECONDARY};
+                color: {TEXT_PRIMARY};
+                border: 1px solid {BORDER};
+                border-radius: {RADIUS_MD}px;
+                padding: 4px 10px;
+                font-size: 13px;
+            }}
+            QComboBox:hover {{
+                border: 1px solid {ACCENT_LIGHT};
+            }}
+            QComboBox:focus {{
+                border: 1px solid {ACCENT};
+            }}
+            QComboBox::drop-down {{
+                subcontrol-origin: padding;
+                subcontrol-position: top right;
+                width: 24px;
+                border-left: 1px solid {BORDER};
+                border-top-right-radius: {RADIUS_MD}px;
+                border-bottom-right-radius: {RADIUS_MD}px;
+            }}
+            QComboBox QAbstractItemView {{
+                background-color: {BG_SECONDARY};
+                color: {TEXT_PRIMARY};
+                border: 1px solid {BORDER};
+                selection-background-color: {ACCENT};
+                selection-color: {TEXT_PRIMARY};
+                outline: none;
+            }}
+        """)
+        self._filter_combo.currentIndexChanged.connect(self._on_filter_changed)
+        search_layout.addWidget(self._filter_combo)
+
         self._btn_search_clear = create_chinese_button(
             "清除", font_size=12, height=34
         )
@@ -317,9 +375,9 @@ class DevToolkitWindow(QMainWindow):
 
         # ---- 表格区 ----
         self._table = QTableWidget()
-        self._table.setColumnCount(6)
+        self._table.setColumnCount(7)
         self._table.setHorizontalHeaderLabels([
-            "激活码", "状态", "是否已使用", "设备名",
+            "激活码", "状态", "是否已使用", "描述", "设备名",
             "激活时间", "创建时间"
         ])
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -337,11 +395,13 @@ class DevToolkitWindow(QMainWindow):
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(6, QHeaderView.ResizeMode.Interactive)
         self._table.setColumnWidth(0, 100)
         self._table.setColumnWidth(1, 80)
         self._table.setColumnWidth(2, 90)
-        self._table.setColumnWidth(4, 160)
+        self._table.setColumnWidth(4, 140)
         self._table.setColumnWidth(5, 160)
+        self._table.setColumnWidth(6, 160)
 
         # 表格样式
         self._table.setStyleSheet(f"""
@@ -433,15 +493,90 @@ class DevToolkitWindow(QMainWindow):
 
     # ---- 数据操作 ----
 
-    def _refresh_table(self, filter_text=None):
-        """刷新表格数据"""
+    def _load_all_codes(self):
+        """加载所有本地激活码，并与远程对比标记未推送的激活码"""
         self._current_codes = load_all_codes()
+        self._not_pushed = set()
 
+        # 尝试获取远程激活码列表，对比出本地新建的
+        if not REMOTE_URL_WITH_TOKEN:
+            return
+
+        try:
+            tmp_dir = tempfile.mkdtemp(prefix='liaoran_sync_check_')
+            try:
+                ok, out, err = _git_run([
+                    'clone', '--depth=1', '--branch', BRANCH_NAME,
+                    '--single-branch', REMOTE_URL_WITH_TOKEN, tmp_dir
+                ], timeout=15)
+                if ok:
+                    remote_codes_dir = os.path.join(tmp_dir, 'dev_toolkit', 'codes')
+                    if os.path.isdir(remote_codes_dir):
+                        remote_codes = {
+                            f[:-5] for f in os.listdir(remote_codes_dir)
+                            if f.endswith('.json')
+                        }
+                        local_codes = {
+                            c['code'] for c in self._current_codes
+                            if isinstance(c, dict) and c.get('code')
+                        }
+                        self._not_pushed = local_codes - remote_codes
+            finally:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+        except Exception:
+            pass
+
+    def _refresh_table(self, filter_text=None, filter_type=None):
+        """刷新表格数据"""
+        if filter_type is None:
+            filter_type = self._filter_type
+
+        # 根据筛选类型过滤
+        if filter_type == "all":
+            filtered = list(self._current_codes)
+        elif filter_type == "available":
+            # 可用：线上（非本地新建）、启用、未使用
+            filtered = [
+                c for c in self._current_codes
+                if isinstance(c, dict)
+                and c.get('active', True) is True
+                and c.get('used', False) is False
+                and c.get('code', '') not in self._not_pushed
+            ]
+        elif filter_type == "enabled":
+            filtered = [
+                c for c in self._current_codes
+                if isinstance(c, dict) and c.get('active', True) is True
+            ]
+        elif filter_type == "disabled":
+            filtered = [
+                c for c in self._current_codes
+                if isinstance(c, dict) and c.get('active', True) is False
+            ]
+        elif filter_type == "used":
+            filtered = [
+                c for c in self._current_codes
+                if isinstance(c, dict) and c.get('used', False) is True
+            ]
+        elif filter_type == "unused":
+            filtered = [
+                c for c in self._current_codes
+                if isinstance(c, dict) and c.get('used', False) is False
+            ]
+        elif filter_type == "not_pushed":
+            filtered = [
+                c for c in self._current_codes
+                if isinstance(c, dict) and c.get('code', '') in self._not_pushed
+            ]
+        else:
+            filtered = list(self._current_codes)
+
+        # 文本搜索过滤
         if filter_text:
             filter_text = filter_text.strip().upper()
             if filter_text:
-                self._current_codes = [
-                    c for c in self._current_codes
+                filtered = [
+                    c for c in filtered
                     if isinstance(c, dict)
                     and (
                         filter_text in (c.get('code') or '').upper()
@@ -450,9 +585,10 @@ class DevToolkitWindow(QMainWindow):
                     )
                 ]
 
-        self._table.setRowCount(len(self._current_codes))
+        self._table.setRowCount(len(filtered))
+        self._displayed_codes = filtered
 
-        for row, code_data in enumerate(self._current_codes):
+        for row, code_data in enumerate(filtered):
             # 激活码
             item = QTableWidgetItem(code_data.get('code', ''))
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -480,12 +616,19 @@ class DevToolkitWindow(QMainWindow):
             item.setForeground(QColor(used_color))
             self._table.setItem(row, 2, item)
 
+            # 描述
+            desc = code_data.get('description') or '-'
+            item = QTableWidgetItem(str(desc))
+            item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            item.setForeground(QColor(TEXT_MUTED))
+            self._table.setItem(row, 3, item)
+
             # 设备名
             device = code_data.get('device_name') or '-'
             item = QTableWidgetItem(str(device))
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item.setForeground(QColor(TEXT_SECONDARY))
-            self._table.setItem(row, 3, item)
+            self._table.setItem(row, 4, item)
 
             # 激活时间
             activated_at = code_data.get('activated_at') or '-'
@@ -498,7 +641,7 @@ class DevToolkitWindow(QMainWindow):
             item = QTableWidgetItem(str(activated_at))
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item.setForeground(QColor(TEXT_SECONDARY))
-            self._table.setItem(row, 4, item)
+            self._table.setItem(row, 5, item)
 
             # 创建时间
             created = code_data.get('created') or '-'
@@ -510,40 +653,55 @@ class DevToolkitWindow(QMainWindow):
             item = QTableWidgetItem(str(created))
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item.setForeground(QColor(TEXT_SECONDARY))
-            self._table.setItem(row, 5, item)
+            self._table.setItem(row, 6, item)
 
         self._update_stats()
 
     def _update_stats(self):
         """更新统计信息"""
-        stats = get_code_count()
+        total = len(self._current_codes)
+        active = sum(1 for c in self._current_codes if isinstance(c, dict) and c.get('active', True))
+        inactive = total - active
+        used = sum(1 for c in self._current_codes if isinstance(c, dict) and c.get('used', False))
+        unused = total - used
+        not_pushed = len(self._not_pushed)
         text = (
-            f"总计: {stats['total']}  |  "
-            f"启用: {stats['active']}  |  "
-            f"停用: {stats['inactive']}  |  "
-            f"已使用: {stats['used']}  |  "
-            f"未使用: {stats['unused']}"
+            f"总计: {total}  |  "
+            f"启用: {active}  |  "
+            f"停用: {inactive}  |  "
+            f"已使用: {used}  |  "
+            f"未使用: {unused}  |  "
+            f"未推送: {not_pushed}"
         )
         self._stats_label.setText(text)
 
     def _get_selected_code(self):
         """获取当前选中行的激活码字符串"""
         row = self._table.currentRow()
-        if row < 0 or row >= len(self._current_codes):
+        if row < 0 or row >= len(self._displayed_codes):
             return None
-        return self._current_codes[row].get('code')
+        return self._displayed_codes[row].get('code')
 
     # ---- 事件处理 ----
+
+    def _on_refresh(self):
+        """刷新列表 - 重新从磁盘加载数据"""
+        self._load_all_codes()
+        self._refresh_table(filter_type=self._filter_type)
 
     def _on_generate(self):
         """批量生成激活码"""
         dialog = GenerateDialog(self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             count = dialog.spin_count.value()
+            description = dialog._desc_input.text().strip()
             try:
-                new_codes = generate_codes(count)
+                new_codes = generate_codes(count, description=description)
                 if new_codes:
-                    self._refresh_table()
+                    self._not_pushed.update(new_codes)
+                    # 重新从磁盘加载以包含新生成的激活码
+                    self._current_codes = load_all_codes()
+                    self._refresh_table(filter_type=self._filter_type)
                     QMessageBox.information(
                         self, "生成成功",
                         f"成功生成 {len(new_codes)} 个激活码"
@@ -576,7 +734,8 @@ class DevToolkitWindow(QMainWindow):
         )
         if reply == QMessageBox.StandardButton.Yes:
             if set_active(code, new_active):
-                self._refresh_table(self._search_input.text())
+                self._current_codes = load_all_codes()
+                self._refresh_table(self._search_input.text(), self._filter_type)
                 QMessageBox.information(self, "操作成功", f"已{action}激活码 [{code}]")
             else:
                 QMessageBox.critical(self, "操作失败", "修改状态失败")
@@ -595,7 +754,9 @@ class DevToolkitWindow(QMainWindow):
         )
         if reply == QMessageBox.StandardButton.Yes:
             if delete_code(code):
-                self._refresh_table(self._search_input.text())
+                self._not_pushed.discard(code)
+                self._current_codes = load_all_codes()
+                self._refresh_table(self._search_input.text(), self._filter_type)
                 QMessageBox.information(self, "删除成功", f"已删除激活码 [{code}]")
             else:
                 QMessageBox.critical(self, "删除失败", "删除激活码失败")
@@ -610,8 +771,8 @@ class DevToolkitWindow(QMainWindow):
 
     def _on_row_double_clicked(self, row, col):
         """双击行查看详情"""
-        if 0 <= row < len(self._current_codes):
-            code = self._current_codes[row].get('code')
+        if 0 <= row < len(self._displayed_codes):
+            code = self._displayed_codes[row].get('code')
             if code:
                 self._show_detail_dialog(code)
 
@@ -630,6 +791,13 @@ class DevToolkitWindow(QMainWindow):
         self._btn_push.setEnabled(False)
         self._btn_push.setText("推送中...")
 
+        # 断开旧 worker 的信号连接，防止多次点击时旧信号干扰按钮状态
+        if hasattr(self, '_worker') and self._worker is not None:
+            try:
+                self._worker.finished.disconnect()
+            except TypeError:
+                pass
+
         self._worker = WorkerThread(push_codes)
         self._worker.finished.connect(lambda ok, msg: self._on_sync_done(ok, msg, 'push'))
         self._worker.start()
@@ -638,6 +806,12 @@ class DevToolkitWindow(QMainWindow):
         """拉取远程激活码"""
         self._btn_pull.setEnabled(False)
         self._btn_pull.setText("拉取中...")
+
+        if hasattr(self, '_worker') and self._worker is not None:
+            try:
+                self._worker.finished.disconnect()
+            except TypeError:
+                pass
 
         self._worker = WorkerThread(pull_codes)
         self._worker.finished.connect(lambda ok, msg: self._on_sync_done(ok, msg, 'pull'))
@@ -653,21 +827,39 @@ class DevToolkitWindow(QMainWindow):
             self._btn_pull.setText("拉取远程激活码")
 
         if success:
+            self._not_pushed.clear()
             QMessageBox.information(self, "操作成功", message)
-            # 拉取后刷新列表
+            # 拉取后重新加载并刷新列表
             if action == 'pull':
-                self._refresh_table()
+                self._load_all_codes()
+            self._refresh_table(filter_type=self._filter_type)
         else:
             QMessageBox.critical(self, "操作失败", message)
 
     def _on_search(self, text):
         """搜索过滤"""
-        self._refresh_table(text)
+        self._refresh_table(text, self._filter_type)
 
     def _on_clear_search(self):
         """清除搜索"""
         self._search_input.clear()
-        self._refresh_table()
+        self._filter_combo.setCurrentIndex(0)
+        self._filter_type = "all"
+        self._refresh_table(filter_type="all")
+
+    def _on_filter_changed(self, index):
+        """筛选条件变更"""
+        filter_map = {
+            0: "all", 1: "available", 2: "enabled",
+            3: "disabled", 4: "used", 5: "unused", 6: "not_pushed"
+        }
+        self._filter_type = filter_map.get(index, "all")
+        self._refresh_table(self._search_input.text(), self._filter_type)
+
+    def _on_log_repo(self):
+        """打开日志仓库管理对话框"""
+        dialog = LogRepoDialog(self)
+        dialog.exec()
 
 
 # ============================================================
@@ -677,7 +869,7 @@ class GenerateDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("批量生成激活码")
-        self.setFixedSize(400, 200)
+        self.setFixedSize(450, 320)
         self.setStyleSheet(f"""
             QDialog {{
                 background-color: {BG_PRIMARY};
@@ -729,6 +921,33 @@ class GenerateDialog(QDialog):
         count_layout.addWidget(self.spin_count)
         count_layout.addStretch()
         layout.addLayout(count_layout)
+
+        # 描述文本
+        desc_layout = QHBoxLayout()
+        desc_layout.setSpacing(12)
+        desc_label = create_chinese_label(
+            "描述:", size=14, color=TEXT_SECONDARY
+        )
+        desc_layout.addWidget(desc_label)
+
+        self._desc_input = QLineEdit()
+        self._desc_input.setPlaceholderText("激活码用途说明（可选）")
+        self._desc_input.setFixedHeight(36)
+        self._desc_input.setStyleSheet(f"""
+            QLineEdit {{
+                background-color: {BG_SECONDARY};
+                color: {TEXT_PRIMARY};
+                border: 1px solid {BORDER};
+                border-radius: {RADIUS_MD}px;
+                padding: 6px 12px;
+                font-size: 13px;
+            }}
+            QLineEdit:focus {{
+                border: 1px solid {ACCENT};
+            }}
+        """)
+        desc_layout.addWidget(self._desc_input, 1)
+        layout.addLayout(desc_layout)
 
         # 说明
         hint = create_chinese_label(
@@ -853,6 +1072,385 @@ class DetailDialog(QDialog):
         )
         btn_close.clicked.connect(self.accept)
         layout.addWidget(btn_close, 0, Qt.AlignmentFlag.AlignHCenter)
+
+
+# ============================================================
+# 日志仓库管理对话框
+# ============================================================
+class LogRepoDialog(QDialog):
+    """日志仓库管理：查看各设备分支的日志"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("日志仓库管理")
+        self.setMinimumSize(800, 600)
+        self.resize(900, 700)
+        self.setStyleSheet(f"""
+            QDialog {{
+                background-color: {BG_PRIMARY};
+                color: {TEXT_PRIMARY};
+            }}
+        """)
+        self._branches = []
+        self._init_ui()
+        self._load_branches()
+
+    def _init_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(12)
+
+        # 标题
+        title = create_chinese_label(
+            "日志仓库管理", size=22, bold=True, color=TEXT_PRIMARY
+        )
+        layout.addWidget(title)
+
+        # 仓库信息
+        repo_url = "https://gitcode.com/awic6688/Liaoran_logs"
+        info = create_chinese_label(
+            f"仓库: {repo_url}", size=12, color=TEXT_MUTED
+        )
+        layout.addWidget(info)
+        layout.addWidget(create_divider())
+
+        # 操作按钮
+        btn_layout = QHBoxLayout()
+        btn_layout.setSpacing(8)
+
+        self._btn_refresh = create_chinese_button(
+            "刷新分支列表", bg_color=ACCENT, font_size=13, height=36
+        )
+        self._btn_refresh.clicked.connect(self._load_branches)
+        btn_layout.addWidget(self._btn_refresh)
+
+        self._btn_view = create_chinese_button(
+            "查看日志", font_size=13, height=36
+        )
+        self._btn_view.clicked.connect(self._view_logs)
+        btn_layout.addWidget(self._btn_view)
+
+        self._btn_delete = create_chinese_button(
+            "删除分支", bg_color=ERROR, font_size=13, height=36
+        )
+        self._btn_delete.clicked.connect(self._delete_branch)
+        btn_layout.addWidget(self._btn_delete)
+
+        self._btn_download = create_chinese_button(
+            "下载日志", bg_color=ACCENT_LIGHT, font_size=13, height=36
+        )
+        self._btn_download.clicked.connect(self._download_logs)
+        btn_layout.addWidget(self._btn_download)
+
+        btn_layout.addStretch()
+        layout.addLayout(btn_layout)
+
+        # 分支列表表格
+        self._branch_table = QTableWidget()
+        self._branch_table.setColumnCount(3)
+        self._branch_table.setHorizontalHeaderLabels(["分支名", "最新提交", "日志文件数"])
+        self._branch_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self._branch_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._branch_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._branch_table.verticalHeader().setVisible(False)
+        self._branch_table.setStyleSheet(f"""
+            QTableWidget {{
+                background-color: {BG_PRIMARY};
+                color: {TEXT_PRIMARY};
+                border: 1px solid {BORDER};
+                border-radius: {RADIUS_LG}px;
+                font-size: 13px;
+            }}
+            QTableWidget::item {{
+                padding: 8px 6px;
+                border-bottom: 1px solid {BORDER};
+            }}
+            QTableWidget::item:selected {{
+                background-color: {ACCENT};
+            }}
+            QHeaderView::section {{
+                background-color: {BG_CARD};
+                color: {TEXT_SECONDARY};
+                border: none;
+                border-bottom: 2px solid {BORDER};
+                padding: 10px 8px;
+                font-weight: bold;
+            }}
+        """)
+        header = self._branch_table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        layout.addWidget(self._branch_table, 1)
+
+        # 日志内容预览
+        preview_label = create_chinese_label("日志预览:", size=13, color=TEXT_SECONDARY)
+        layout.addWidget(preview_label)
+
+        self._log_preview = QTextEdit()
+        self._log_preview.setReadOnly(True)
+        self._log_preview.setStyleSheet(f"""
+            QTextEdit {{
+                background-color: {BG_SECONDARY};
+                color: {TEXT_PRIMARY};
+                border: 1px solid {BORDER};
+                border-radius: {RADIUS_MD}px;
+                padding: 8px;
+                font-family: Consolas, monospace;
+                font-size: 12px;
+            }}
+        """)
+        self._log_preview.setMaximumHeight(200)
+        layout.addWidget(self._log_preview)
+
+        # 关闭按钮
+        btn_close = create_chinese_button("关闭", font_size=13, height=38)
+        btn_close.clicked.connect(self.accept)
+        layout.addWidget(btn_close, 0, Qt.AlignmentFlag.AlignHCenter)
+
+    def _load_branches(self):
+        """从远程日志仓库获取所有分支（使用 git ls-remote，无需克隆）"""
+        self._btn_refresh.setEnabled(False)
+        self._btn_refresh.setText("加载中...")
+        try:
+            import subprocess
+
+            # 获取日志仓库 URL
+            log_url = ""
+            try:
+                import remote_config
+                log_url = getattr(remote_config, 'LOG_REPO_URL_WITH_TOKEN', '')
+            except Exception:
+                pass
+
+            if not log_url:
+                QMessageBox.warning(self, "错误", "未配置日志仓库地址")
+                return
+
+            # 使用 git ls-remote 获取所有分支（<1秒，无需克隆）
+            result = subprocess.run(
+                ['git', 'ls-remote', '--heads', log_url],
+                capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=10,
+            )
+            if result.returncode != 0:
+                QMessageBox.critical(self, "错误", f"获取分支列表失败: {result.stderr}")
+                return
+
+            self._branches = []
+            for line in result.stdout.strip().split('\n'):
+                if not line.strip():
+                    continue
+                parts = line.split()
+                if len(parts) >= 2:
+                    sha = parts[0][:8]
+                    ref = parts[1]
+                    if ref.startswith('refs/heads/'):
+                        branch_name = ref.replace('refs/heads/', '')
+                        self._branches.append({
+                            'name': branch_name,
+                            'sha': sha,
+                            'log_count': '-',  # 需要查看时才统计
+                        })
+
+            # 更新表格
+            self._branch_table.setRowCount(len(self._branches))
+            for row, branch in enumerate(self._branches):
+                item = QTableWidgetItem(branch['name'])
+                item.setForeground(QColor(TEXT_PRIMARY))
+                self._branch_table.setItem(row, 0, item)
+
+                item = QTableWidgetItem(branch['sha'])
+                item.setForeground(QColor(TEXT_SECONDARY))
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self._branch_table.setItem(row, 1, item)
+
+                item = QTableWidgetItem(str(branch['log_count']))
+                item.setForeground(QColor(TEXT_SECONDARY))
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self._branch_table.setItem(row, 2, item)
+
+            if not self._branches:
+                self._log_preview.setPlainText("暂无分支数据")
+            else:
+                self._log_preview.setPlainText(f"共 {len(self._branches)} 个分支")
+
+        except Exception as e:
+            QMessageBox.critical(self, "加载失败", f"获取分支列表失败: {e}")
+        finally:
+            self._btn_refresh.setEnabled(True)
+            self._btn_refresh.setText("刷新分支列表")
+
+    def _view_logs(self):
+        """查看选中分支的日志"""
+        selected = self._branch_table.selectedItems()
+        if not selected:
+            QMessageBox.information(self, "提示", "请先选择一个分支")
+            return
+        row = selected[0].row()
+        if row >= len(self._branches):
+            return
+        branch_name = self._branches[row]['name']
+
+        try:
+            import subprocess
+            import tempfile
+            import shutil
+
+            log_url = ""
+            try:
+                import remote_config
+                log_url = getattr(remote_config, 'LOG_REPO_URL_WITH_TOKEN', '')
+            except Exception:
+                pass
+
+            if not log_url:
+                return
+
+            # 浅克隆特定分支
+            tmp_dir = tempfile.mkdtemp(prefix='liaoran_logs_view_')
+            try:
+                result = subprocess.run(
+                    ['git', 'clone', '--depth=1', '--branch', branch_name,
+                     '--single-branch', log_url, tmp_dir],
+                    capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=15,
+                )
+                if result.returncode != 0:
+                    self._log_preview.setPlainText(f"克隆分支失败: {result.stderr}")
+                    return
+
+                logs_dir = os.path.join(tmp_dir, '_logs')
+                if not os.path.isdir(logs_dir):
+                    self._log_preview.setPlainText("该分支暂无日志文件")
+                    return
+
+                log_files = sorted([f for f in os.listdir(logs_dir) if f.endswith('.log')])
+                if not log_files:
+                    self._log_preview.setPlainText("该分支暂无日志文件")
+                    return
+
+                preview = []
+                for log_file in log_files[-3:]:
+                    filepath = os.path.join(logs_dir, log_file)
+                    try:
+                        with open(filepath, 'r', encoding='utf-8') as f:
+                            content = f.read()
+                        preview.append(f"=== {log_file} ===")
+                        lines = content.split('\n')[:50]
+                        preview.append('\n'.join(lines))
+                        if len(content.split('\n')) > 50:
+                            preview.append("... (省略剩余内容)")
+                        preview.append("")
+                    except Exception:
+                        preview.append(f"无法读取 {log_file}")
+
+                self._log_preview.setPlainText('\n'.join(preview))
+            finally:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        except Exception as e:
+            QMessageBox.critical(self, "查看失败", f"读取日志失败: {e}")
+
+    def _delete_branch(self):
+        """删除选中的分支（标记为请求，实际通过 Git 操作删除）"""
+        selected = self._branch_table.selectedItems()
+        if not selected:
+            QMessageBox.information(self, "提示", "请先选择一个分支")
+            return
+        row = selected[0].row()
+        if row >= len(self._branches):
+            return
+        branch_name = self._branches[row]['name']
+
+        reply = QMessageBox.question(
+            self, "确认删除",
+            f'确定要删除分支 "{branch_name}" 吗？\n该操作不可恢复！',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        QMessageBox.information(
+            self, "提示",
+            f'分支删除功能需要通过 Git 命令行手动执行:\n'
+            f'git push {branch_name} --delete'
+        )
+
+    def _download_logs(self):
+        """下载选中分支的所有日志文件到本地"""
+        selected = self._branch_table.selectedItems()
+        if not selected:
+            QMessageBox.information(self, "提示", "请先选择一个分支")
+            return
+        row = selected[0].row()
+        if row >= len(self._branches):
+            return
+        branch_name = self._branches[row]['name']
+
+        # 选择保存目录
+        dest_dir = QFileDialog.getExistingDirectory(
+            self, f'选择保存 "{branch_name}" 日志的目录'
+        )
+        if not dest_dir:
+            return
+
+        self._btn_download.setEnabled(False)
+        self._btn_download.setText("下载中...")
+        try:
+            import subprocess
+            import tempfile
+            import shutil
+
+            log_url = ""
+            try:
+                import remote_config
+                log_url = getattr(remote_config, 'LOG_REPO_URL_WITH_TOKEN', '')
+            except Exception:
+                pass
+
+            if not log_url:
+                QMessageBox.warning(self, "错误", "未配置日志仓库地址")
+                return
+
+            # 浅克隆特定分支
+            tmp_dir = tempfile.mkdtemp(prefix='liaoran_logs_dl_')
+            try:
+                result = subprocess.run(
+                    ['git', 'clone', '--depth=1', '--branch', branch_name,
+                     '--single-branch', log_url, tmp_dir],
+                    capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30,
+                )
+                if result.returncode != 0:
+                    QMessageBox.critical(self, "下载失败", f"克隆分支失败: {result.stderr}")
+                    return
+
+                src_dir = os.path.join(tmp_dir, '_logs')
+                if not os.path.isdir(src_dir):
+                    QMessageBox.information(self, "提示", "该分支暂无日志文件")
+                    return
+
+                # 复制日志到目标目录（按分支名创建子目录）
+                target_dir = os.path.join(dest_dir, f'logs_{branch_name}')
+                os.makedirs(target_dir, exist_ok=True)
+                copied = 0
+                for filename in os.listdir(src_dir):
+                    if filename.endswith('.log'):
+                        shutil.copy2(os.path.join(src_dir, filename),
+                                     os.path.join(target_dir, filename))
+                        copied += 1
+
+                QMessageBox.information(
+                    self, "下载完成",
+                    f'已下载 {copied} 个日志文件到:\n{target_dir}'
+                )
+            finally:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        except Exception as e:
+            QMessageBox.critical(self, "下载失败", f"下载日志失败: {e}")
+        finally:
+            self._btn_download.setEnabled(True)
+            self._btn_download.setText("下载日志")
 
 
 # ============================================================

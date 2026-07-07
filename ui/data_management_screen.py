@@ -6,10 +6,11 @@
 """数据管理页面 - 普通用户可查看和软删除数据"""
 import os
 import sys
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal, QTimer
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem,
-    QHeaderView, QAbstractItemView, QMessageBox, QPushButton, QTabWidget, QSizePolicy
+    QHeaderView, QAbstractItemView, QMessageBox, QPushButton, QTabWidget, QSizePolicy,
+    QApplication
 )
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -161,10 +162,18 @@ class DataManagementScreen(QWidget):
         return table
 
     def _load_all_data(self):
-        """加载所有数据"""
-        self._load_exam_data()
-        self._load_class_data()
-        self._load_student_data()
+        """异步加载所有数据，避免阻塞 UI"""
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        QTimer.singleShot(0, self._do_load_all_data)
+
+    def _do_load_all_data(self):
+        """实际执行数据加载"""
+        try:
+            self._load_exam_data()
+            self._load_class_data()
+            self._load_student_data()
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def _load_exam_data(self):
         """加载考试数据"""
@@ -176,8 +185,27 @@ class DataManagementScreen(QWidget):
                 self.hint_label.setText('暂无考试数据')
                 return
 
+            # 批量提前获取每个考试的班级数和学生数，减少循环内查询
+            class_counts = {}
+            student_counts = {}
+            for exam in exams:
+                exam_id = exam.get('id')
+                # 班级数
+                try:
+                    classes = self.db.get_classes_by_exam(exam_id)
+                    class_counts[exam_id] = len(classes) if classes else 0
+                except Exception:
+                    class_counts[exam_id] = 0
+                # 学生数
+                try:
+                    scores = self.db.get_scores_by_exam(exam_id)
+                    student_ids = set(s.get('student_id') for s in scores) if scores else set()
+                    student_counts[exam_id] = len(student_ids)
+                except Exception:
+                    student_counts[exam_id] = 0
+
+            self.exam_table.setRowCount(len(exams))
             for row_idx, exam in enumerate(exams):
-                self.exam_table.insertRow(row_idx)
                 exam_id = exam.get('id')
 
                 # 名称
@@ -187,20 +215,12 @@ class DataManagementScreen(QWidget):
                 # 年级
                 self.exam_table.setItem(row_idx, 2, QTableWidgetItem(str(exam.get('grade', '-'))))
 
-                # 班级数
-                try:
-                    classes = self.db.get_classes_by_exam(exam_id)
-                    class_count = len(classes) if classes else 0
-                except Exception:
-                    class_count = 0
+                # 班级数（预计算）
+                class_count = class_counts.get(exam_id, 0)
                 self.exam_table.setItem(row_idx, 3, QTableWidgetItem(str(class_count)))
 
-                # 学生数
-                try:
-                    scores = self.db.get_scores_by_exam(exam_id)
-                    student_count = len(set(s['student_id'] for s in scores)) if scores else 0
-                except Exception:
-                    student_count = 0
+                # 学生数（预计算）
+                student_count = student_counts.get(exam_id, 0)
                 self.exam_table.setItem(row_idx, 4, QTableWidgetItem(str(student_count)))
 
                 # 删除按钮（红色）

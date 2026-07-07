@@ -96,7 +96,8 @@ def _init_and_run(app, splash):
                     ollama_manager.stop_ollama()
             except Exception:
                 pass
-            # 退出时上传日志
+            # 先隐藏窗口，再上传日志
+            window.hide()
             try:
                 from utils.log_uploader import LogUploader
                 uploader = LogUploader()
@@ -151,7 +152,10 @@ def _init_and_run(app, splash):
         from ui.recycle_bin_screen import DeveloperDataCenterScreen
         from ui.data_management_screen import DataManagementScreen
 
-        from PyQt6.QtWidgets import QInputDialog, QLineEdit, QMessageBox, QDialog, QVBoxLayout, QHBoxLayout, QPushButton
+        from PyQt6.QtWidgets import (QInputDialog, QLineEdit, QMessageBox,
+                                     QDialog, QVBoxLayout, QHBoxLayout,
+                                     QPushButton, QLabel, QProgressBar)
+        from PyQt6.QtCore import QThread, pyqtSignal
 
         # 创建页面容器
         stacked = QStackedWidget()
@@ -194,44 +198,67 @@ def _init_and_run(app, splash):
 
         window.keyPressEvent = _on_f12_pressed
 
-        # 启动后直接进入 main_screen
-        # 激活验证逻辑
+        # 启动后先激活验证，通过后显示主界面
         is_developer_mode = [False]
 
+        class ActivationWorker(QThread):
+            """异步激活验证线程"""
+            result_ready = pyqtSignal(bool, str)  # (success, message)
+
+            def __init__(self, code='', is_reactivate=False):
+                super().__init__()
+                self.code = code
+                self.is_reactivate = is_reactivate
+
+            def run(self):
+                try:
+                    from utils.activation import activate_with_code, reactivate_device
+                    if self.is_reactivate:
+                        success, msg = reactivate_device()
+                    else:
+                        success, msg = activate_with_code(self.code)
+                    self.result_ready.emit(success, msg)
+                except Exception as e:
+                    self.result_ready.emit(False, f'验证出错: {e}')
+
         def _check_activation():
-            """检查激活状态，未激活则弹出激活对话框"""
+            """
+            检查激活状态，未激活则弹出激活对话框。
+            返回 True 表示可以继续使用（已激活/开发者模式），
+            返回 False 表示用户退出，应关闭程序。
+            """
             if not getattr(config, 'ACTIVATION_ENABLED', False):
-                return
+                return True
+            if is_developer_mode[0]:
+                return True
             try:
-                from utils.activation import is_activated, activate_with_code, reactivate_device
+                from utils.activation import is_activated
 
-                # 已激活则跳过
                 if is_activated():
-                    return
+                    return True
 
-                # 未激活，弹出对话框
                 while not is_activated():
                     dialog = QDialog(window)
                     dialog.setWindowTitle('激活验证')
                     dialog.setFixedSize(360, 200)
-                    dialog.setStyleSheet(f"""
-                        QDialog {{
+                    dialog.setStyleSheet("""
+                        QDialog {
                             background-color: #1e1e2e;
                             color: #cdd6f4;
-                        }}
-                        QLabel {{
+                        }
+                        QLabel {
                             font-size: 14px;
                             padding: 8px;
-                        }}
-                        QLineEdit {{
+                        }
+                        QLineEdit {
                             background-color: #313244;
                             color: #cdd6f4;
                             border: 1px solid #45475a;
                             border-radius: 6px;
                             padding: 8px 12px;
                             font-size: 14px;
-                        }}
-                        QPushButton {{
+                        }
+                        QPushButton {
                             background-color: #89b4fa;
                             color: #1e1e2e;
                             border: none;
@@ -239,11 +266,11 @@ def _init_and_run(app, splash):
                             padding: 10px 20px;
                             font-size: 14px;
                             font-weight: bold;
-                        }}
-                        QPushButton:disabled {{
+                        }
+                        QPushButton:disabled {
                             background-color: #45475a;
                             color: #6c7086;
-                        }}
+                        }
                     """)
                     layout = QVBoxLayout(dialog)
 
@@ -252,6 +279,18 @@ def _init_and_run(app, splash):
                     code_input.setPlaceholderText(f'{config.ACTIVATION_CODE_LENGTH}位激活码（大写字母+数字）')
                     code_input.setMaxLength(config.ACTIVATION_CODE_LENGTH)
                     layout.addWidget(code_input)
+
+                    status_label = QLabel('')
+                    status_label.setStyleSheet('color: #f9e2af; font-size: 12px; padding: 4px;')
+                    layout.addWidget(status_label)
+
+                    # 进度条
+                    progress_bar = QProgressBar()
+                    progress_bar.setRange(0, 0)  # 无限循环动画
+                    progress_bar.setTextVisible(False)
+                    progress_bar.setStyleSheet("QProgressBar { border: none; background: #313244; height: 4px; } QProgressBar::chunk { background: #89b4fa; }")
+                    progress_bar.hide()
+                    layout.addWidget(progress_bar)
 
                     btn_row = QHBoxLayout()
                     activate_btn = QPushButton('激活')
@@ -263,28 +302,66 @@ def _init_and_run(app, splash):
                     layout.addLayout(btn_row)
 
                     result = {'action': None}
+                    worker = None
+
+                    def on_result_ready(success, msg):
+                        progress_bar.hide()
+                        activate_btn.setEnabled(True)
+                        reactivate_btn.setEnabled(True)
+                        cancel_btn.setEnabled(True)
+                        status_label.setText('')
+                        if success:
+                            QMessageBox.information(dialog, '成功', msg)
+                            result['action'] = 'activated'
+                            dialog.accept()
+                        else:
+                            QMessageBox.warning(dialog, '失败', msg)
 
                     def do_activate():
+                        nonlocal worker
                         code = code_input.text().strip().upper()
                         if not code:
                             QMessageBox.warning(dialog, '提示', '请输入激活码')
                             return
-                        success, msg = activate_with_code(code)
-                        if success:
-                            QMessageBox.information(dialog, '成功', msg)
-                            result['action'] = 'activated'
-                            dialog.accept()
-                        else:
-                            QMessageBox.warning(dialog, '激活失败', msg)
+                        progress_bar.show()
+                        activate_btn.setEnabled(False)
+                        reactivate_btn.setEnabled(False)
+                        cancel_btn.setEnabled(False)
+                        status_label.setText('正在验证...')
+                        worker = ActivationWorker(code=code)
+                        worker.result_ready.connect(on_result_ready)
+                        worker.start()
 
                     def do_reactivate():
-                        success, msg = reactivate_device()
-                        if success:
-                            QMessageBox.information(dialog, '成功', msg)
-                            result['action'] = 'activated'
-                            dialog.accept()
+                        nonlocal worker
+                        progress_bar.show()
+                        activate_btn.setEnabled(False)
+                        reactivate_btn.setEnabled(False)
+                        cancel_btn.setEnabled(False)
+                        status_label.setText('正在验证...')
+                        worker = ActivationWorker(is_reactivate=True)
+                        worker.result_ready.connect(on_result_ready)
+                        worker.start()
+
+                    # F12 进入开发者模式（激活对话框中也支持）
+                    def _dialog_key(event):
+                        if event.key() == Qt.Key.Key_F12:
+                            event.accept()
+                            password, ok = QInputDialog.getText(
+                                dialog, '开发者验证', '请输入开发者密码：',
+                                QLineEdit.EchoMode.Password
+                            )
+                            if ok and password and config.verify_developer_password(str(password)):
+                                is_developer_mode[0] = True
+                                QMessageBox.information(dialog, '成功', '已切换到开发者模式')
+                                result['action'] = 'dev_mode'
+                                dialog.accept()
+                            elif ok:
+                                QMessageBox.warning(dialog, '错误', '密码错误')
                         else:
-                            QMessageBox.warning(dialog, '恢复失败', msg)
+                            QDialog.keyPressEvent(dialog, event)
+
+                    dialog.keyPressEvent = _dialog_key
 
                     activate_btn.clicked.connect(do_activate)
                     reactivate_btn.clicked.connect(do_reactivate)
@@ -292,16 +369,16 @@ def _init_and_run(app, splash):
 
                     dialog.exec()
 
-                    if result['action'] != 'activated':
-                        # 用户选择了退出或关闭窗口
-                        if result['action'] is None:
-                            return  # 用户取消，仍然允许使用（ grace period ）
+                    if result['action'] == 'activated' or result['action'] == 'dev_mode':
+                        return True
+                    # 用户退出或未激活，关闭程序
+                    return False
             except Exception as e:
                 print(f"[警告] 激活检查失败: {e}")
+                return True  # 激活系统出错时不阻止使用
 
         def _on_window_shown():
             """窗口显示后的初始化"""
-            _check_activation()
             main_screen.on_enter()
 
         # 连接导航信号到子页面
@@ -343,12 +420,17 @@ def _init_and_run(app, splash):
             window.setWindowIcon(QIcon(icon_path))
             app.setWindowIcon(QIcon(icon_path))
 
-        # 初始化完成，通知 splash 关闭并显示主窗口
+        # 初始化完成，先激活验证，通过后显示主窗口
         def show_main_window():
+            splash.close()  # 强制关闭 splash，避免遮挡激活对话框
+            # 先完成激活验证，未通过则退出
+            if not _check_activation():
+                app.quit()
+                return
             window.show()
             window.raise_()
             window.activateWindow()
-            # 窗口显示后执行激活检查和初始化
+            # 窗口显示后执行初始化
             _on_window_shown()
 
         splash.finished.connect(show_main_window)

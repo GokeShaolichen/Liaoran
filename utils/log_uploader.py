@@ -5,7 +5,7 @@
 # -*- coding: utf-8 -*-
 """
 日志自动上传模块
-将本地日志文件定期上传到 GitCode 仓库的 _logs 目录
+将本地日志文件定期上传到 GitCode 日志仓库的对应设备分支
 """
 
 import os
@@ -21,9 +21,9 @@ logger = logging.getLogger(config.APP_NAME)
 # 带 token 的推送 URL
 try:
     import remote_config
-    _PUSH_URL = remote_config.REMOTE_URL_WITH_TOKEN
+    _PUSH_URL = remote_config.LOG_REPO_URL_WITH_TOKEN
 except Exception:
-    _PUSH_URL = 'https://gitcode.com/awic6688/Liaoran.git'
+    _PUSH_URL = getattr(config, 'LOG_UPLOAD_REPO_URL', '')
 
 
 class LogUploader:
@@ -86,32 +86,97 @@ class LogUploader:
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=5)
 
+    def _get_device_branch_name(self):
+        """获取当前设备的分支名（优先使用激活码）"""
+        try:
+            from utils.activation import get_activation_info
+            info = get_activation_info()
+            code = info.get('code', '')
+            if code and code not in ('DEVELOPER', 'MANUAL', 'UNKNOWN'):
+                return f'code_{code}'
+        except Exception:
+            pass
+        # 回退到指纹
+        try:
+            from utils.activation import _get_device_fingerprint
+            fp = _get_device_fingerprint()
+            return f"device_{fp[:8]}"
+        except Exception:
+            import platform
+            return f"device_{platform.node() or 'unknown'}"
+
+    def _get_log_repo_path(self):
+        """获取/初始化日志仓库的本地路径"""
+        import urllib3
+        urllib3.disable_warnings()
+
+        log_repo_dir = os.path.join(config.APP_DATA_PATH, '_log_repo')
+        git_dir = os.path.join(log_repo_dir, '.git')
+
+        if os.path.exists(git_dir):
+            return log_repo_dir
+
+        # 本地仓库不存在，克隆远程
+        os.makedirs(config.APP_DATA_PATH, exist_ok=True)
+        try:
+            import dulwich.porcelain as porcelain
+            porcelain.clone(_PUSH_URL, log_repo_dir)
+            return log_repo_dir
+        except Exception as e:
+            logger.warning(f"[日志上传] 克隆日志仓库失败: {e}")
+            # 回退：初始化空仓库
+            os.makedirs(log_repo_dir, exist_ok=True)
+            import dulwich.porcelain as porcelain
+            porcelain.init(log_repo_dir)
+            readme = os.path.join(log_repo_dir, 'README.md')
+            with open(readme, 'w', encoding='utf-8') as f:
+                f.write('# Liaoran 日志仓库\n\n自动上传的运行日志\n')
+            porcelain.add(log_repo_dir, paths=['README.md'])
+            porcelain.commit(log_repo_dir, message='初始化日志仓库',
+                            author='Liaoran Bot <bot@liaoran.com>',
+                            committer='Liaoran Bot <bot@liaoran.com>')
+            return log_repo_dir
+
     def upload_logs(self):
-        """执行日志上传"""
+        """执行日志上传（每个设备推送到独立分支）"""
         if not config.LOG_UPLOAD_ENABLED or not self._git_available:
             return False
 
         import dulwich.porcelain as porcelain
         from dulwich.repo import Repo
-
-        # 查找仓库根目录
-        repo_root = self._find_repo_root()
-        if not repo_root:
-            logger.warning("[日志上传] 未找到 Git 仓库，跳过上传")
-            return False
-
-        try:
-            repo = Repo(repo_root)
-        except Exception as e:
-            logger.error(f"[日志上传] 无法打开仓库: {e}")
-            return False
+        import urllib3
+        urllib3.disable_warnings()
 
         # 收集要上传的日志文件
         log_files = self._collect_log_files()
         if not log_files:
-            return True  # 没有新日志需要上传
+            return True
 
-        # 复制日志到仓库的 _logs 目录
+        # 获取/初始化日志仓库
+        repo_root = self._get_log_repo_path()
+        repo = Repo(repo_root)
+
+        # 确定设备分支名
+        branch_name = self._get_device_branch_name()
+        branch_ref = f'refs/heads/{branch_name}'.encode()
+
+        # 确保设备分支存在（基于 master 创建）
+        try:
+            repo.refs[branch_ref]
+        except KeyError:
+            try:
+                master_sha = repo.refs[b'refs/heads/master']
+                repo.refs[branch_ref] = master_sha
+            except KeyError:
+                try:
+                    repo.refs[branch_ref] = repo.head()
+                except Exception:
+                    pass
+
+        # 切换到设备分支
+        repo.refs.set_symbolic_ref(b'HEAD', branch_ref)
+
+        # 复制日志到日志仓库的 _logs 目录
         logs_dest = os.path.join(repo_root, config.LOG_UPLOAD_REMOTE_DIR)
         os.makedirs(logs_dest, exist_ok=True)
 
@@ -123,7 +188,7 @@ class LogUploader:
                     src_size = os.path.getsize(src_path)
                     dest_size = os.path.getsize(dest_path)
                     if src_size == dest_size:
-                        continue  # 内容相同，跳过
+                        continue
                 shutil.copy2(src_path, dest_path)
                 uploaded += 1
             except Exception as e:
@@ -143,17 +208,13 @@ class LogUploader:
                 committer='Liaoran Bot <bot@liaoran.com>'
             )
 
-            # 推送到远程
-            import urllib3
-            urllib3.disable_warnings()
-
             try:
-                porcelain.push(repo_root, _PUSH_URL, config.LOG_UPLOAD_BRANCH)
-                logger.info(f"[日志上传] 成功上传 {uploaded} 个日志文件")
+                refspec = f'{branch_name}:{branch_name}'
+                porcelain.push(repo_root, _PUSH_URL, refspec)
+                logger.info(f"[日志上传] 成功上传 {uploaded} 个日志文件到分支 {branch_name}")
                 return True
             except Exception as push_err:
-                # 推送失败不影响本地提交，下次有机会再推
-                logger.warning(f"[日志上传] 推送失败（已本地提交）: {push_err}")
+                logger.warning(f"[日志上传] 推送失败（已本地保存）: {push_err}")
                 return True
         except Exception as e:
             logger.error(f"[日志上传] Git 操作失败: {e}")
@@ -162,7 +223,7 @@ class LogUploader:
     def _find_repo_root(self):
         """从当前目录向上查找 Git 仓库根目录"""
         current = config.BASE_DIR
-        for _ in range(10):  # 最多向上查找10级
+        for _ in range(10):
             if os.path.exists(os.path.join(current, '.git')):
                 return current
             parent = os.path.dirname(current)
@@ -187,17 +248,14 @@ class LogUploader:
             if not os.path.isfile(filepath):
                 continue
 
-            # 检查文件大小
             size = os.path.getsize(filepath)
             if size > config.LOG_UPLOAD_MAX_FILE_SIZE:
                 logger.warning(f"[日志上传] 日志文件过大，跳过: {filename} ({size} bytes)")
                 continue
 
-            # 检查是否为空文件
             if size == 0:
                 continue
 
-            # 使用日期前缀避免覆盖
             mtime = os.path.getmtime(filepath)
             date_str = datetime.fromtimestamp(mtime).strftime('%Y%m%d')
             dest_name = f"{date_str}_{filename}"

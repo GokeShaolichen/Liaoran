@@ -110,17 +110,41 @@ class ReportGenerator:
         f.write("  3. 采用分层教学，满足不同层次学生需求\n")
         f.write("  4. 加强课堂互动，提高学生参与度\n")
         if stats:
-            f.write("\n【班级薄弱点分析】\n")
+            f.write("\n【班级成绩统计】\n")
             f.write("-" * 60 + "\n")
             for subject, stat in stats.items():
                 mean = stat.get('mean', 0)
-                f.write(f"  {subject}班级平均分：{mean:.2f}分\n")
+                median = stat.get('median', 0)
+                stdev = stat.get('stdev', 0)
+                pass_rate = stat.get('pass_rate', 0)
+                count = stat.get('count', 0)
+                f.write(f"  {subject}：\n")
+                f.write(f"    平均分 {mean:.2f}，中位数 {median:.2f}，标准差 {stdev:.2f}\n")
+                f.write(f"    参考人数 {count}人，及格率 {pass_rate:.1f}%\n")
             if scores:
                 min_subject = min(scores.items(), key=lambda x: x[1])
+                max_subject = max(scores.items(), key=lambda x: x[1])
+                f.write(f"\n  最高均分科目：{max_subject[0]}（{max_subject[1]:.2f}分）\n")
+                f.write(f"  最低均分科目：{min_subject[0]}（{min_subject[1]:.2f}分）\n")
                 f.write(f"  需重点关注科目：{min_subject[0]}\n")
+            # 识别及格率较低的科目
+            low_pass = [(subj, stat) for subj, stat in stats.items() if stat.get('pass_rate', 100) < 60]
+            if low_pass:
+                f.write("\n【低及格率科目预警】\n")
+                f.write("-" * 60 + "\n")
+                for subj, stat in sorted(low_pass, key=lambda x: x[1].get('pass_rate', 0)):
+                    f.write(f"  {subj} 及格率仅 {stat.get('pass_rate', 0):.1f}%\n")
+        elif scores:
+            f.write("\n【班级薄弱点分析】\n")
+            f.write("-" * 60 + "\n")
+            for subject, avg in scores.items():
+                f.write(f"  {subject}班级平均分：{avg:.2f}分\n")
+            min_subject = min(scores.items(), key=lambda x: x[1])
+            f.write(f"  需重点关注科目：{min_subject[0]}\n")
 
     def _write_class_teacher_section(self, f, data):
         """班主任专属报告内容：班级管理建议、学生个体关注"""
+        scores = data.get('scores', {})
         stats = data.get('stats', {})
         f.write("\n【班级管理建议】\n")
         f.write("-" * 60 + "\n")
@@ -134,6 +158,27 @@ class ReportGenerator:
         f.write("  2. 对学习困难学生进行个别辅导\n")
         f.write("  3. 鼓励优秀学生发挥榜样作用\n")
         f.write("  4. 关注学生综合素质发展\n")
+        if stats:
+            f.write("\n【班级各科成绩统计】\n")
+            f.write("-" * 60 + "\n")
+            for subject, stat in stats.items():
+                mean = stat.get('mean', 0)
+                pass_rate = stat.get('pass_rate', 0)
+                stdev = stat.get('stdev', 0)
+                f.write(f"  {subject}：均分 {mean:.2f}，及格率 {pass_rate:.1f}%，标准差 {stdev:.2f}\n")
+            # 成绩分化预警
+            high_stdev = [(subj, stat) for subj, stat in stats.items() if stat.get('stdev', 0) > 15]
+            if high_stdev:
+                f.write("\n【成绩分化预警】\n")
+                f.write("-" * 60 + "\n")
+                f.write("  以下科目成绩分化较大，建议关注两极学生：\n")
+                for subj, stat in sorted(high_stdev, key=lambda x: x[1].get('stdev', 0), reverse=True):
+                    f.write(f"  - {subj}（标准差 {stat.get('stdev', 0):.2f}）\n")
+        elif scores:
+            f.write("\n【班级各科平均分】\n")
+            f.write("-" * 60 + "\n")
+            for subject, avg in scores.items():
+                f.write(f"  {subject}：{avg:.2f}分\n")
 
     def _write_grade_leader_section(self, f, data):
         """级部领导专属报告内容：多班级对比、教学质量评估"""

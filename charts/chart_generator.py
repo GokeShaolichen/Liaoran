@@ -298,7 +298,7 @@ class ChartGenerator:
         
         line = Line(init_opts=opts.InitOpts(theme=self.current_theme))
         line.add_xaxis(exams)
-        line.add_yaxis("班级平均分", avg_scores, smooth=True)
+        line.add_yaxis("班级平均分", avg_scores, is_smooth=True)
         line.set_global_opts(
             title_opts=opts.TitleOpts(title=title),
             xaxis_opts=opts.AxisOpts(name="考试"),
@@ -377,10 +377,19 @@ class ChartGenerator:
         """教师10: 班级均分仪表盘"""
         title = self.format_title(self.title_templates['teacher_gauge'], params)
         
+        # 自动确定范围（基于总分，默认100分制）
+        max_score = params.get('total_score', 100)
+        if not max_score or max_score <= 0:
+            max_score = 100
+        
         gauge = Gauge(init_opts=opts.InitOpts(theme=self.current_theme))
         gauge.add("平均分", [(title, avg_score)],
+                  min_=0, max_=max_score,
                   split_number=5, axisline_opts=opts.AxisLineOpts(
-                      linestyle_opts=opts.LineStyleOpts(color=[[0.3, "#67e0e3"], [0.7, "#37a2da"], [1, "#fd666d"]])))
+                      linestyle_opts=opts.LineStyleOpts(
+                          color=[[0.3, "#67e0e3"], [0.7, "#37a2da"], [1, "#fd666d"]]
+                      )
+                  ))
         gauge.set_global_opts(title_opts=opts.TitleOpts(title=title))
         return self._save_chart(gauge, "t_gauge")
     
@@ -3151,6 +3160,7 @@ class ChartGenerator:
                 'ABC线趋势图', '分数段趋势图', '学生分布图', '科目雷达图',
                 '班级箱线图', '学生热力图', '排名热力图', '科目对比雷达图',
                 '多人趋势图', '班级对比柱状图', '学生个人雷达图', '科目堆叠图',
+                'ABC多层环饼图', '各科总分趋势图',
                 '分数段玫瑰图', '进步幅度图', '稳定度分析图', '班级扇形图',
                 '科目面积图', '排名面积图', '学生散点图', '班级散点图',
                 '科目仪表盘', '班级仪表盘', '科目漏斗图', '分数段漏斗图',
@@ -3193,7 +3203,8 @@ class ChartGenerator:
                 '年级平滑图', '科目班级平滑图', '班级K线图', '年级K线图',
                 '科目班级K线图', '班级树图', '年级树图', '科目班级树图',
                 '班级平行坐标', '年级平行坐标', '科目班级平行坐标', '班级关键词云',
-                '年级关键词云', '科目班级关键词云', '班级堆叠图', '年级堆叠图'
+                '年级关键词云', '科目班级关键词云', '班级堆叠图', '年级堆叠图',
+                'ABC多层环饼图', '各科总分趋势图'
             ]
         }
         return charts
@@ -3244,6 +3255,177 @@ class ChartGenerator:
             legend_opts=opts.LegendOpts(pos_left="left", type_="scroll")
         )
         return self._save_chart(line, "t_stacked_line")
+    
+    def generate_multi_layer_abc_pie(self, exam_layers, params, mode='student'):
+        """多层同心环饼图：内层本次ABC，外层依次为历史考试的ABC分布，A对齐
+        
+        参数:
+            exam_layers: 列表，每项为 (exam_name, a_count, b_count, c_count, below_count)
+                         第一项为本次考试，后续为历史考试（从近到远）
+            params: 图表参数字典
+            mode: 'student' 个人模式（各科占比）或 'class' 班级/年级/学校模式（学生数量占比）
+        """
+        n_layers = len(exam_layers)
+        if n_layers == 0:
+            return None
+        
+        abc_labels = ['A', 'B', 'C', 'D']
+        
+        # 计算环的内外半径
+        # 内层占更多空间，外层逐层缩小
+        inner_gap = 0.10  # 中心空白
+        outer_gap = 0.03  # 环间距
+        layer_width = (0.95 - inner_gap - outer_gap * (n_layers - 1)) / n_layers
+        layer_width = min(layer_width, 0.12)  # 单层最大宽度
+        
+        pies = []
+        for i, (exam_name, a, b, c, d) in enumerate(exam_layers):
+            radius_inner = f"{(inner_gap + i * (layer_width + outer_gap)) * 100:.0f}%"
+            radius_outer = f"{(inner_gap + i * (layer_width + outer_gap) + layer_width) * 100:.0f}%"
+            
+            data = [
+                (f"{abc_labels[0]} {a}", a),
+                (f"{abc_labels[1]} {b}", b),
+                (f"{abc_labels[2]} {c}", c),
+                (f"{abc_labels[3]} {d}", d),
+            ]
+            
+            pie = Pie()
+            suffix = "本次" if i == 0 else exam_name
+            pie.add(
+                suffix,
+                data,
+                radius=[radius_inner, radius_outer],
+                center=["50%", "50%"],
+                label_opts=opts.LabelOpts(
+                    formatter="{b}: {c}",
+                    font_size=9 if i > 0 else 11,
+                ),
+            )
+            pies.append(pie)
+        
+        # 设置标题
+        entity = self._title_entity(params)
+        title = f"{entity} ABC线多层对比"
+        
+        # 合并为单个图表（使用 Timeline 不合适，用 Grid）
+        from pyecharts.charts import Grid
+        grid = Grid(init_opts=opts.InitOpts(
+            theme=self.current_theme,
+            width="700px",
+            height="700px",
+        ))
+        grid.add(pies[0], grid_opts=opts.GridOpts())
+        for p in pies[1:]:
+            grid.add(p, grid_opts=opts.GridOpts())
+        
+        grid.set_global_opts(
+            title_opts=opts.TitleOpts(
+                title=title,
+                subtitle="内环: 本次 | 外环: 历史（从近到远）",
+                pos_left="center",
+            ),
+            legend_opts=opts.LegendOpts(
+                orient="vertical",
+                pos_left="right",
+                type_="scroll",
+            ),
+        )
+        
+        filename = f"multi_abc_pie_{mode}"
+        return self._save_chart(grid, filename)
+    
+    def generate_subject_total_parallelogram(self, subjects, exam_data, params):
+        """各科+总分平行折线图：每科一条线，上方的线其y轴参考下方的线
+        
+        参数:
+            subjects: 科目列表（如 ['语文', '数学', '英语', ...]）
+            exam_data: 字典，每科和总分各有一个分数列表
+                       格式: {'语文': [85, 90, 78], '数学': [95, 88, 92], '总分': [270, 268, 270]}
+            params: 图表参数字典
+        """
+        from pyecharts.charts import Line as LineChart
+        from pyecharts import options as opts
+        
+        entity = self._title_entity(params)
+        title = f"{entity} 各科与总分趋势"
+        
+        line = LineChart(init_opts=opts.InitOpts(
+            theme=self.current_theme,
+            width="900px",
+            height="600px",
+        ))
+        
+        # 从原始分中计算得分率（假设满分100或使用传入值）
+        # 这里直接使用分数值（假设已标准化或用户想看原始分）
+        exam_names = []
+        if subjects and subjects[0] in exam_data:
+            exam_names = [f"考试{i+1}" for i in range(len(list(exam_data.values())[0]))]
+        
+        # 添加 x 轴
+        if not exam_names:
+            exam_names = list(range(len(list(exam_data.values())[0]))) if exam_data else []
+        line.add_xaxis([str(x) for x in exam_names])
+        
+        # 添加各科折线
+        colors = ['#5470c6', '#91cc75', '#fac858', '#ee6666', '#73c0de',
+                  '#3ba272', '#fc8452', '#9a60b4']
+        
+        for i, subject in enumerate(subjects):
+            scores = exam_data.get(subject, [])
+            color = colors[i % len(colors)]
+            line.add_yaxis(
+                subject,
+                scores,
+                is_smooth=True,
+                symbol="circle",
+                symbol_size=6,
+                linestyle_opts=opts.LineStyleOpts(width=2, color=color),
+                itemstyle_opts=opts.ItemStyleOpts(color=color),
+                label_opts=opts.LabelOpts(is_show=False),
+            )
+        
+        # 添加总分（加粗）
+        total_scores = exam_data.get('总分', [])
+        if total_scores:
+            line.add_yaxis(
+                '总分',
+                total_scores,
+                is_smooth=True,
+                symbol="diamond",
+                symbol_size=10,
+                linestyle_opts=opts.LineStyleOpts(width=4, color='#ee6666'),
+                itemstyle_opts=opts.ItemStyleOpts(color='#ee6666', border_color='#333'),
+                label_opts=opts.LabelOpts(
+                    is_show=True,
+                    position="top",
+                    font_size=11,
+                    font_weight="bold",
+                    color='#ee6666',
+                ),
+            )
+        
+        line.set_global_opts(
+            title_opts=opts.TitleOpts(title=title),
+            legend_opts=opts.LegendOpts(
+                pos_top="5%",
+                orient="horizontal",
+            ),
+            xaxis_opts=opts.AxisOpts(
+                name="考试",
+                axislabel_opts=opts.LabelOpts(rotate=0),
+            ),
+            yaxis_opts=opts.AxisOpts(
+                name="分数",
+                splitline_opts=opts.SplitLineOpts(is_show=True),
+            ),
+            tooltip_opts=opts.TooltipOpts(
+                trigger="axis",
+                axis_pointer_type="cross",
+            ),
+        )
+        
+        return self._save_chart(line, "subject_total_lines")
     
     def generate_triple_ring_pie(self, current_data, last_data, previous_data, title="各线率变化图"):
         """各线率变化图（环套环饼图）

@@ -27,7 +27,7 @@ from utils.font_helpers import (
     create_chinese_button as create_button,
     create_section_header, create_status_badge,
     BG_PRIMARY, BG_SECONDARY, BG_CARD, ACCENT,
-    TEXT_PRIMARY, TEXT_SECONDARY, BORDER,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, BORDER,
     RADIUS_SM, RADIUS_MD, RADIUS_LG,
     SPACING_XS, SPACING_SM, SPACING_MD, SPACING_LG
 )
@@ -248,6 +248,20 @@ class MainScreen(QWidget):
         bottom_layout.addWidget(feedback_label)
         bottom_layout.addStretch(1)
 
+        # 激活码显示
+        self._activation_label = create_label(
+            '', font_size=10, color=TEXT_SECONDARY, halign='right',
+        )
+        bottom_layout.addWidget(self._activation_label)
+        self._update_activation_display()
+
+        # 设备指纹显示
+        self._fingerprint_label = create_label(
+            '', font_size=10, color=TEXT_MUTED, halign='right',
+        )
+        bottom_layout.addWidget(self._fingerprint_label)
+        self._update_fingerprint_display()
+
         manual_btn = QPushButton('\u8bf4\u660e\u4e66')
         manual_btn.setMinimumSize(50, 20)
         manual_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
@@ -465,13 +479,16 @@ class MainScreen(QWidget):
             self.dev_nav_btn.setVisible(False)
             self.data_center_btn.setVisible(False)
 
+        self._update_activation_display()
+        self._update_fingerprint_display()
+
     def on_enter(self):
         """进入界面时刷新权限"""
         if self.current_role:
             # 重新加载欢迎页面
             self._load_welcome()
         else:
-            self.role_badge.setText('\u672a\u767b\u5f55')
+            self.role_badge.setText(self.current_role or '教师')
             self.role_badge.setStyleSheet(
                 f"background-color: {BG_CARD};"
                 f"color: {TEXT_PRIMARY};"
@@ -483,6 +500,35 @@ class MainScreen(QWidget):
     def _on_logout_clicked(self):
         """退出登录（已禁用，按钮已隐藏）"""
         pass
+
+    def _update_activation_display(self):
+        """更新底部栏激活码显示"""
+        try:
+            from utils.activation import is_activated, get_activation_info
+            if is_activated():
+                info = get_activation_info()
+                code = info.get('code', '?')
+                desc = info.get('description', '')
+                if code == 'DEVELOPER' or code == 'MANUAL':
+                    self._activation_label.setText(f'已激活（开发者）')
+                else:
+                    self._activation_label.setText(f'激活码: {code}')
+                self._activation_label.setStyleSheet(f"color: #a6e3a1; font-size: 10px;")
+            else:
+                self._activation_label.setText('未激活')
+                self._activation_label.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 10px;")
+        except Exception:
+            self._activation_label.setText('')
+
+    def _update_fingerprint_display(self):
+        """更新底部栏设备指纹显示"""
+        try:
+            from utils.activation import _get_device_fingerprint
+            fp = _get_device_fingerprint()
+            self._fingerprint_label.setText(f'指纹: {fp[:16]}...')
+            self._fingerprint_label.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 10px;")
+        except Exception:
+            self._fingerprint_label.setText('')
 
     def _show_user_manual(self):
         """查看用户说明书 - 使用 QDialog + QTextBrowser 支持滚动和 Markdown 渲染"""
@@ -501,6 +547,28 @@ class MainScreen(QWidget):
                     content_text = f'读取说明书失败：{str(e)}'
 
             html_content = self._markdown_to_html(content_text)
+
+            # 将相对图片路径转为绝对路径（file:/// 协议）
+            import re as _re
+            docs_dir_abs = os.path.abspath(docs_dir)
+            def _abs_img(m):
+                src = m.group(1)
+                if not src.startswith(('http://', 'https://', 'file:///', '/')):
+                    abs_path = os.path.join(docs_dir_abs, src).replace('\\', '/')
+                    return f'src="file:///{abs_path}"'
+                return m.group(0)
+            html_content = _re.sub(r'src="([^"]+)"', _abs_img, html_content)
+
+            # 替换不存在的图片为占位 SVG
+            def _check_img(m):
+                src = m.group(1)
+                # 移除 file:/// 前缀获取实际路径
+                actual_path = src.replace('file:///', '').replace('/', '\\')
+                if not os.path.exists(actual_path):
+                    # 用 data URI 的占位 SVG 替代
+                    return f'src="data:image/svg+xml,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'300\' height=\'200\'><rect fill=\'%23f0f0f0\' width=\'300\' height=\'200\'/><text x=\'150\' y=\'100\' text-anchor=\'middle\' fill=\'%23999\' font-size=\'14\'>图片未捕获</text></svg>"'
+                return m.group(0)
+            html_content = re.sub(r'src="([^"]+)"', _check_img, html_content)
 
             dialog = QDialog(self)
             dialog.setWindowTitle('用户说明书')
@@ -618,6 +686,15 @@ class MainScreen(QWidget):
                 item_text = stripped[2:]
                 item_text = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', item_text)
                 html_lines.append(f'<li>{item_text}</li>')
+            # 图片
+            elif stripped.startswith('!['):
+                img_match = re.match(r'!\[(.*?)\]\((.*?)\)', stripped)
+                if img_match:
+                    alt, src = img_match.groups()
+                    html_lines.append(f'<img src="{src}" alt="{alt}" style="max-width:100%;border-radius:6px;margin:8px 0;" onerror="this.style.display=\'none\';"/>')
+                    html_lines.append(f'<p style="color:#888;font-size:11px;text-align:center;margin:4px 0;">[图片: {alt}]</p>')
+                else:
+                    html_lines.append(f'<p>{stripped}</p>')
             # 空行
             elif stripped == '':
                 html_lines.append('<br>')

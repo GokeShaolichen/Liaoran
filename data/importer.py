@@ -598,19 +598,39 @@ class FlexibleImporter:
         return self.db.add_class(class_name, grade)
 
     def _extract_grade_from_class_name(self, class_name: str) -> str:
-        """从班级名称中提取年级信息"""
-        patterns = [
-            r'高[一二三123]',
-            r'初[一二三123]',
-            r'[一二三1-3]班',
-            r'[一二三1-3]年级',
-        ]
-
-        for pattern in patterns:
-            match = re.search(pattern, class_name)
-            if match:
-                return match.group(0)
-
+        """从班级名称中提取年级信息，支持多种中文格式"""
+        import re
+        # 汉字数字映射
+        cn_num = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6,
+                  '七': 7, '八': 8, '九': 9, '十': 10,
+                  '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6,
+                  '7': 7, '8': 8, '9': 9, '10': 10}
+        
+        s = class_name.strip()
+        
+        # "X年级Y班" 或 "X年级" (如 "三年级2班", "七年级", "高一3班")
+        m = re.match(r'^(高三|高二|高一|初三|初二|初一|.*年级)', s)
+        if m:
+            grade_prefix = m.group(1)
+            # 高一→高一, 初一→初一 等
+            return grade_prefix
+        
+        # "X班" (如 "2班", "五班")
+        m = re.match(r'^([一二三四五六七八九十\d]+)班', s)
+        if m:
+            num_str = m.group(1)
+            if num_str in cn_num:
+                return f'{cn_num[num_str]}年级'
+            return f'{num_str}年级'
+        
+        # "第X班"
+        m = re.match(r'^第([一二三四五六七八九十\d]+)班', s)
+        if m:
+            num_str = m.group(1)
+            if num_str in cn_num:
+                return f'{cn_num[num_str]}年级'
+            return f'{num_str}年级'
+        
         return '未知'
 
     def _get_or_create_student(self, name: str, class_id: int = None) -> int:
