@@ -135,22 +135,24 @@ class Logger:
 
     def log_data_operation(self, operation, table, record_id=None, details=None):
         """记录数据操作"""
+        safe_details = self._sanitize_log_data(details) if details else {}
         log_entry = {
             'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
             'operation': operation,
             'table': table,
             'record_id': record_id,
-            'details': details or {}
+            'details': safe_details
         }
         self.info(f"[数据操作] {json.dumps(log_entry, ensure_ascii=False)}")
 
     def log_system_event(self, event_type, message, details=None):
         """记录系统事件"""
+        safe_details = self._sanitize_log_data(details) if details else {}
         log_entry = {
             'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
             'event_type': event_type,
             'message': message,
-            'details': details or {}
+            'details': safe_details
         }
         self.info(f"[系统事件] {json.dumps(log_entry, ensure_ascii=False)}")
 

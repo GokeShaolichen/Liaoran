@@ -328,32 +328,38 @@ class DatabaseManager:
     def update_exam(self, exam_id, name=None, date=None, grade=None):
         """更新考试信息"""
         conn = self.get_connection()
-        cursor = conn.cursor()
+        try:
+            cursor = conn.cursor()
 
-        updates = []
-        params_list = []
-        used_columns = []
+            updates = []
+            params_list = []
+            used_columns = []
 
-        if name is not None:
-            updates.append('name = ?')
-            params_list.append(name)
-            used_columns.append('name')
-        if date is not None:
-            updates.append('date = ?')
-            params_list.append(date)
-            used_columns.append('date')
-        if grade is not None:
-            updates.append('grade = ?')
-            params_list.append(grade)
-            used_columns.append('grade')
+            if name is not None:
+                updates.append('name = ?')
+                params_list.append(name)
+                used_columns.append('name')
+            if date is not None:
+                updates.append('date = ?')
+                params_list.append(date)
+                used_columns.append('date')
+            if grade is not None:
+                updates.append('grade = ?')
+                params_list.append(grade)
+                used_columns.append('grade')
 
-        if updates:
-            _validate_columns('exams', used_columns)
-            params_list.append(exam_id)
-            cursor.execute(f'UPDATE exams SET {", ".join(updates)} WHERE id = ?', params_list)
+            if updates:
+                _validate_columns('exams', used_columns)
+                params_list.append(exam_id)
+                cursor.execute(f'UPDATE exams SET {", ".join(updates)} WHERE id = ?', params_list)
 
-        conn.commit()
-        conn.close()
+            conn.commit()
+        except sqlite3.Error as e:
+            logger.error(f"更新考试失败: {e}")
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
     def delete_exam(self, exam_id, is_developer=False):
         """删除考试（软删除）"""
@@ -429,28 +435,34 @@ class DatabaseManager:
     def update_exam_params(self, exam_id, **kwargs):
         """更新考试参数"""
         conn = self.get_connection()
-        cursor = conn.cursor()
+        try:
+            cursor = conn.cursor()
 
-        updates = []
-        params_list = []
-        used_columns = []
+            updates = []
+            params_list = []
+            used_columns = []
 
-        for key in ['a_line', 'b_line', 'c_line', 'full_score', 'ranking_method', 'score_precision', 'description']:
-            if key in kwargs:
-                updates.append(f'{key} = ?')
-                params_list.append(kwargs[key])
-                used_columns.append(key)
+            for key in ['a_line', 'b_line', 'c_line', 'full_score', 'ranking_method', 'score_precision', 'description']:
+                if key in kwargs:
+                    updates.append(f'{key} = ?')
+                    params_list.append(kwargs[key])
+                    used_columns.append(key)
 
-        if updates:
-            used_columns.append('updated_at')
-            updates.append('updated_at = ?')
-            params_list.append(datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
-            params_list.append(exam_id)
-            _validate_columns('exam_params', used_columns)
-            cursor.execute(f'UPDATE exam_params SET {", ".join(updates)} WHERE exam_id = ?', params_list)
+            if updates:
+                used_columns.append('updated_at')
+                updates.append('updated_at = ?')
+                params_list.append(datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+                params_list.append(exam_id)
+                _validate_columns('exam_params', used_columns)
+                cursor.execute(f'UPDATE exam_params SET {", ".join(updates)} WHERE exam_id = ?', params_list)
 
-        conn.commit()
-        conn.close()
+            conn.commit()
+        except sqlite3.Error as e:
+            logger.error(f"更新考试参数失败: {e}")
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
     def delete_exam_params(self, exam_id):
         """删除考试参数"""
@@ -506,28 +518,34 @@ class DatabaseManager:
     def update_class(self, class_id, name=None, grade=None):
         """更新班级"""
         conn = self.get_connection()
-        cursor = conn.cursor()
+        try:
+            cursor = conn.cursor()
 
-        updates = []
-        params_list = []
-        used_columns = []
+            updates = []
+            params_list = []
+            used_columns = []
 
-        if name is not None:
-            updates.append('name = ?')
-            params_list.append(name)
-            used_columns.append('name')
-        if grade is not None:
-            updates.append('grade = ?')
-            params_list.append(grade)
-            used_columns.append('grade')
+            if name is not None:
+                updates.append('name = ?')
+                params_list.append(name)
+                used_columns.append('name')
+            if grade is not None:
+                updates.append('grade = ?')
+                params_list.append(grade)
+                used_columns.append('grade')
 
-        if updates:
-            _validate_columns('classes', used_columns)
-            params_list.append(class_id)
-            cursor.execute(f'UPDATE classes SET {", ".join(updates)} WHERE id = ?', params_list)
+            if updates:
+                _validate_columns('classes', used_columns)
+                params_list.append(class_id)
+                cursor.execute(f'UPDATE classes SET {", ".join(updates)} WHERE id = ?', params_list)
 
-        conn.commit()
-        conn.close()
+            conn.commit()
+        except sqlite3.Error as e:
+            logger.error(f"更新班级失败: {e}")
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
     def delete_class(self, class_id, is_developer=False):
         """删除班级（软删除）"""
@@ -637,32 +655,38 @@ class DatabaseManager:
     def update_student(self, student_id, name=None, class_id=None, student_id_text=None):
         """更新学生"""
         conn = self.get_connection()
-        cursor = conn.cursor()
+        try:
+            cursor = conn.cursor()
 
-        updates = []
-        params_list = []
-        used_columns = []
+            updates = []
+            params_list = []
+            used_columns = []
 
-        if name is not None:
-            updates.append('name = ?')
-            params_list.append(name)
-            used_columns.append('name')
-        if class_id is not None:
-            updates.append('class_id = ?')
-            params_list.append(class_id)
-            used_columns.append('class_id')
-        if student_id_text is not None:
-            updates.append('student_id = ?')
-            params_list.append(student_id_text)
-            used_columns.append('student_id')
+            if name is not None:
+                updates.append('name = ?')
+                params_list.append(name)
+                used_columns.append('name')
+            if class_id is not None:
+                updates.append('class_id = ?')
+                params_list.append(class_id)
+                used_columns.append('class_id')
+            if student_id_text is not None:
+                updates.append('student_id = ?')
+                params_list.append(student_id_text)
+                used_columns.append('student_id')
 
-        if updates:
-            _validate_columns('students', used_columns)
-            params_list.append(student_id)
-            cursor.execute(f'UPDATE students SET {", ".join(updates)} WHERE id = ?', params_list)
+            if updates:
+                _validate_columns('students', used_columns)
+                params_list.append(student_id)
+                cursor.execute(f'UPDATE students SET {", ".join(updates)} WHERE id = ?', params_list)
 
-        conn.commit()
-        conn.close()
+            conn.commit()
+        except sqlite3.Error as e:
+            logger.error(f"更新学生失败: {e}")
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
     def delete_student(self, student_id, is_developer=False):
         """删除学生（软删除）"""
@@ -724,28 +748,34 @@ class DatabaseManager:
     def update_subject(self, subject_id, name=None, full_score=None):
         """更新科目"""
         conn = self.get_connection()
-        cursor = conn.cursor()
+        try:
+            cursor = conn.cursor()
 
-        updates = []
-        params_list = []
-        used_columns = []
+            updates = []
+            params_list = []
+            used_columns = []
 
-        if name is not None:
-            updates.append('name = ?')
-            params_list.append(name)
-            used_columns.append('name')
-        if full_score is not None:
-            updates.append('full_score = ?')
-            params_list.append(full_score)
-            used_columns.append('full_score')
+            if name is not None:
+                updates.append('name = ?')
+                params_list.append(name)
+                used_columns.append('name')
+            if full_score is not None:
+                updates.append('full_score = ?')
+                params_list.append(full_score)
+                used_columns.append('full_score')
 
-        if updates:
-            _validate_columns('subjects', used_columns)
-            params_list.append(subject_id)
-            cursor.execute(f'UPDATE subjects SET {", ".join(updates)} WHERE id = ?', params_list)
+            if updates:
+                _validate_columns('subjects', used_columns)
+                params_list.append(subject_id)
+                cursor.execute(f'UPDATE subjects SET {", ".join(updates)} WHERE id = ?', params_list)
 
-        conn.commit()
-        conn.close()
+            conn.commit()
+        except sqlite3.Error as e:
+            logger.error(f"更新科目失败: {e}")
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
     def delete_subject(self, subject_id, is_developer=False):
         """删除科目（软删除）"""
@@ -927,36 +957,42 @@ class DatabaseManager:
     def update_score(self, score_id, score=None, rank=None, class_rank=None, grade_rank=None):
         """更新成绩"""
         conn = self.get_connection()
-        cursor = conn.cursor()
+        try:
+            cursor = conn.cursor()
 
-        updates = []
-        params_list = []
-        used_columns = []
+            updates = []
+            params_list = []
+            used_columns = []
 
-        if score is not None:
-            updates.append('score = ?')
-            params_list.append(score)
-            used_columns.append('score')
-        if rank is not None:
-            updates.append('rank = ?')
-            params_list.append(rank)
-            used_columns.append('rank')
-        if class_rank is not None:
-            updates.append('class_rank = ?')
-            params_list.append(class_rank)
-            used_columns.append('class_rank')
-        if grade_rank is not None:
-            updates.append('grade_rank = ?')
-            params_list.append(grade_rank)
-            used_columns.append('grade_rank')
+            if score is not None:
+                updates.append('score = ?')
+                params_list.append(score)
+                used_columns.append('score')
+            if rank is not None:
+                updates.append('rank = ?')
+                params_list.append(rank)
+                used_columns.append('rank')
+            if class_rank is not None:
+                updates.append('class_rank = ?')
+                params_list.append(class_rank)
+                used_columns.append('class_rank')
+            if grade_rank is not None:
+                updates.append('grade_rank = ?')
+                params_list.append(grade_rank)
+                used_columns.append('grade_rank')
 
-        if updates:
-            _validate_columns('scores', used_columns)
-            params_list.append(score_id)
-            cursor.execute(f'UPDATE scores SET {", ".join(updates)} WHERE id = ?', params_list)
+            if updates:
+                _validate_columns('scores', used_columns)
+                params_list.append(score_id)
+                cursor.execute(f'UPDATE scores SET {", ".join(updates)} WHERE id = ?', params_list)
 
-        conn.commit()
-        conn.close()
+            conn.commit()
+        except sqlite3.Error as e:
+            logger.error(f"更新成绩失败: {e}")
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
     def delete_score(self, score_id, is_developer=False):
         """删除成绩（软删除）"""
@@ -1043,11 +1079,17 @@ class DatabaseManager:
         except ValueError:
             return False, f"无效的表名: {table_name}"
         conn = self.get_connection()
-        cursor = conn.cursor()
-        cursor.execute(f'UPDATE {table_name} SET deleted_at = NULL WHERE id = ?', (record_id,))
-        conn.commit()
-        conn.close()
-        return True, f"已恢复 {table_name} 记录 #{record_id}"
+        try:
+            cursor = conn.cursor()
+            cursor.execute(f'UPDATE {table_name} SET deleted_at = NULL WHERE id = ?', (record_id,))
+            conn.commit()
+            return True, f"已恢复 {table_name} 记录 #{record_id}"
+        except sqlite3.Error as e:
+            logger.error(f"恢复数据失败: {e}")
+            conn.rollback()
+            return False, f"恢复失败: {e}"
+        finally:
+            conn.close()
 
     def permanently_delete(self, table_name, record_id):
         """永久删除数据"""
@@ -1056,27 +1098,39 @@ class DatabaseManager:
         except ValueError:
             return False, f"无效的表名: {table_name}"
         conn = self.get_connection()
-        cursor = conn.cursor()
-        cursor.execute(f'DELETE FROM {table_name} WHERE id = ?', (record_id,))
-        conn.commit()
-        conn.close()
-        return True, f"已永久删除 {table_name} 记录 #{record_id}"
+        try:
+            cursor = conn.cursor()
+            cursor.execute(f'DELETE FROM {table_name} WHERE id = ?', (record_id,))
+            conn.commit()
+            return True, f"已永久删除 {table_name} 记录 #{record_id}"
+        except sqlite3.Error as e:
+            logger.error(f"永久删除数据失败: {e}")
+            conn.rollback()
+            return False, f"删除失败: {e}"
+        finally:
+            conn.close()
 
     def empty_recycle_bin(self, is_developer=False):
         """清空回收站，返回删除的记录数"""
         conn = self.get_connection()
-        cursor = conn.cursor()
+        try:
+            cursor = conn.cursor()
 
-        total_deleted = 0
-        tables = ['scores', 'students', 'classes', 'exams', 'subjects', 'chart_configs']
-        for table in tables:
-            _validate_table(table)
-            cursor.execute(f'DELETE FROM {table} WHERE deleted_at IS NOT NULL')
-            total_deleted += cursor.rowcount
+            total_deleted = 0
+            tables = ['scores', 'students', 'classes', 'exams', 'subjects', 'chart_configs']
+            for table in tables:
+                _validate_table(table)
+                cursor.execute(f'DELETE FROM {table} WHERE deleted_at IS NOT NULL')
+                total_deleted += cursor.rowcount
 
-        conn.commit()
-        conn.close()
-        return total_deleted
+            conn.commit()
+            return total_deleted
+        except sqlite3.Error as e:
+            logger.error(f"清空回收站失败: {e}")
+            conn.rollback()
+            return 0
+        finally:
+            conn.close()
 
     # ==================== 配置管理 ====================
 
@@ -1351,25 +1405,31 @@ class DatabaseManager:
     def update_chart_config(self, config_id, **kwargs):
         """更新图表配置"""
         conn = self.get_connection()
-        cursor = conn.cursor()
+        try:
+            cursor = conn.cursor()
 
-        updates = []
-        params_list = []
-        used_columns = []
+            updates = []
+            params_list = []
+            used_columns = []
 
-        for key in ['title_template', 'x_axis_template', 'y_axis_template', 'color_scheme']:
-            if key in kwargs:
-                updates.append(f'{key} = ?')
-                params_list.append(kwargs[key])
-                used_columns.append(key)
+            for key in ['title_template', 'x_axis_template', 'y_axis_template', 'color_scheme']:
+                if key in kwargs:
+                    updates.append(f'{key} = ?')
+                    params_list.append(kwargs[key])
+                    used_columns.append(key)
 
-        if updates:
-            _validate_columns('chart_configs', used_columns)
-            params_list.append(config_id)
-            cursor.execute(f'UPDATE chart_configs SET {", ".join(updates)} WHERE id = ?', params_list)
+            if updates:
+                _validate_columns('chart_configs', used_columns)
+                params_list.append(config_id)
+                cursor.execute(f'UPDATE chart_configs SET {", ".join(updates)} WHERE id = ?', params_list)
 
-        conn.commit()
-        conn.close()
+            conn.commit()
+        except sqlite3.Error as e:
+            logger.error(f"更新图表配置失败: {e}")
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
     def delete_chart_config(self, config_id, is_developer=False):
         """删除图表配置"""

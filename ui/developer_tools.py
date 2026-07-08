@@ -793,7 +793,10 @@ class DeveloperToolsScreen(QWidget):
                     except Exception:
                         info_lines.append(f'{table}：表不存在或错误')
             finally:
-                conn.close()
+                try:
+                    conn.close()
+                except Exception:
+                    pass
 
             info_lines.append('')
             info_lines.append(f'数据库文件：{config.DATABASE_PATH}')

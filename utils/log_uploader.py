@@ -196,8 +196,32 @@ class LogUploader:
                 except Exception:
                     pass
 
-        # 切换到设备分支
-        repo.refs.set_symbolic_ref(b'HEAD', branch_ref)
+        # 切换到设备分支（确保分支引用存在）
+        if branch_ref in repo.refs:
+            repo.refs.set_symbolic_ref(b'HEAD', branch_ref)
+        else:
+            # 空仓库且没有分支，创建初始空提交后再切换
+            try:
+                from dulwich.objects import Blob, Tree, Commit, parse_timezone
+                import time
+                blob = Blob.from_string(b'\n')
+                tree = Tree()
+                tree.add(b'README.md', 0o100644, blob.id)
+                repo.object_store.add_object(blob)
+                repo.object_store.add_object(tree)
+                commit = Commit()
+                commit.tree = tree.id
+                commit.author = commit.committer = b'Liaoran Bot <bot@liaoran.com>'
+                commit.commit_time = commit.author_time = int(time.time())
+                tz = parse_timezone(b'+0000')[0]
+                commit.commit_timezone = commit.author_timezone = tz
+                commit.message = '初始化日志仓库\n'.encode('utf-8')
+                repo.object_store.add_object(commit)
+                repo.refs[branch_ref] = commit.id
+                repo.refs.set_symbolic_ref(b'HEAD', branch_ref)
+            except Exception as init_err:
+                logger.warning(f"[日志上传] 初始化空分支失败: {type(init_err).__name__}")
+                return False
 
         # 复制日志到日志仓库的 _logs 目录
         logs_dest = os.path.join(repo_root, config.LOG_UPLOAD_REMOTE_DIR)

@@ -1846,7 +1846,7 @@ class LogRepoDialog(QDialog):
         QMessageBox.information(
             self, "提示",
             f'分支删除功能需要通过 Git 命令行手动执行:\n'
-            f'git push {branch_name} --delete'
+            f'git push origin --delete {branch_name}'
         )
 
     def _download_logs(self):

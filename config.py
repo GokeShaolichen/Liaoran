@@ -977,7 +977,6 @@ LINUX_FONTS = ['Noto Sans CJK SC', 'WenQuanYi Micro Hei', 'Noto Sans CJK SC Regu
 
 def get_platform_fonts():
     """根据平台返回推荐的字体列表"""
-    import sys
     if sys.platform == 'darwin':
         return MACOS_FONTS
     elif sys.platform == 'win32':

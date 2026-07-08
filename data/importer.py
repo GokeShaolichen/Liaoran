@@ -145,7 +145,7 @@ class FlexibleImporter:
                     if next_col.endswith('次') and len(next_col) == 2 and next_col[0] in col_stripped:
                         # 语文 -> 语次
                         subjects_with_ranks.append((col_stripped, df.columns[i], df.columns[i + 1]))
-                        break
+                        continue
                     else:
                         # 没有对应的"次"列，作为普通成绩列
                         if (col_stripped, df.columns[i]) not in subjects_without_ranks:

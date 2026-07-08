@@ -23,6 +23,7 @@ from utils.font_helpers import (
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, BORDER,
     SPACING_MD, SPACING_LG, RADIUS_LG
 )
+import config
 
 
 class SplashScreen(QWidget):

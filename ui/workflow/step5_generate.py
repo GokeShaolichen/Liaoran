@@ -182,7 +182,8 @@ class Step5Mixin:
             # 获取所有年级（去重）
             classes = self.db.get_all_classes()
             grades = sorted(set([c.get('grade', '') for c in classes if c.get('grade')]))
-            self.grade_combo.addItems(grades)
+            for grade in grades:
+                self.grade_combo.addItem(grade, grade)
 
             # 获取所有班级
             for c in classes:
@@ -288,6 +289,21 @@ class Step5Mixin:
         self.generated_ai_feedbacks.clear()
         self.log_browser.clear()
         self.completion_label.setText('')
+
+        # 停止并清理旧工作线程
+        if hasattr(self, 'worker') and self.worker and self.worker.isRunning():
+            self.worker.stop()
+            self.worker.wait(3000)
+            try:
+                self.worker.progress.disconnect(self._on_generation_progress)
+                self.worker.log_message.disconnect(self._on_generation_log)
+                self.worker.chart_generated.disconnect(self._on_chart_generated)
+                self.worker.report_generated.disconnect(self._on_report_generated)
+                self.worker.ai_feedback_generated.disconnect(self._on_ai_feedback_generated)
+                self.worker.finished_generation.disconnect(self._on_generation_finished)
+            except Exception:
+                pass
+            self.worker.deleteLater()
 
         # 创建并启动工作线程
         self.worker = GenerationWorker(

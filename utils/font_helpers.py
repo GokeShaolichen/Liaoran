@@ -117,7 +117,7 @@ QLineEdit {{
 QLineEdit:focus {{
     border: 1px solid {ACCENT};
 }}
-QLineEdit::placeholder {{
+QLineEdit::placeholder-text {{
     color: {TEXT_MUTED};
 }}
 

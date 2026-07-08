@@ -292,14 +292,14 @@ class Step4Mixin:
                 self.deploy_ollama_btn.setText('自动部署 Ollama')
 
         # 使用QThread替代threading.Thread以符合PyQt线程规范
-        deploy_thread = QThread(self)
-        deploy_worker = _OllamaDeployWorker(do_deploy)
-        deploy_worker.moveToThread(deploy_thread)
-        deploy_thread.started.connect(deploy_worker.run)
-        deploy_worker.finished.connect(deploy_thread.quit)
-        deploy_worker.finished.connect(deploy_worker.deleteLater)
-        deploy_thread.finished.connect(deploy_thread.deleteLater)
-        deploy_thread.start()
+        self.deploy_thread = QThread(self)
+        self.deploy_worker = _OllamaDeployWorker(do_deploy)
+        self.deploy_worker.moveToThread(self.deploy_thread)
+        self.deploy_thread.started.connect(self.deploy_worker.run)
+        self.deploy_worker.finished.connect(self.deploy_thread.quit)
+        self.deploy_worker.finished.connect(self.deploy_worker.deleteLater)
+        self.deploy_thread.finished.connect(self.deploy_thread.deleteLater)
+        self.deploy_thread.start()
 
     def _goto_step4_next(self):
         """从步骤4进入步骤5"""
