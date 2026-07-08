@@ -75,7 +75,6 @@ def verify_developer_password(password: str) -> bool:
 # ==============================================================================
 ACTIVATION_ENABLED = True
 ACTIVATION_CODE_LENGTH = 5
-UNIVERSAL_ACTIVATION_CODE = 'AAAAA'  # 通用激活码（本地测试用）
 ACTIVATION_BRANCH = 'activation'  # GitCode 仓库中存放激活码的分支
 
 # 试用激活码配置
