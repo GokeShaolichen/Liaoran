@@ -325,6 +325,26 @@ class Step4Mixin:
         self._refresh_class_list()
         self._goto_step(4)
 
+    def _save_step4_snapshot(self):
+        """保存步骤4的用户输入快照"""
+        self._step_snapshots['step4'] = {
+            'use_ollama': self.use_ollama_checkbox.isChecked(),
+            'model': self.model_combo.currentData(),
+        }
+
+    def _restore_step4_snapshot(self):
+        """恢复步骤4的用户输入快照"""
+        snap = self._step_snapshots.get('step4')
+        if not snap:
+            return
+        self.use_ollama_checkbox.setChecked(snap.get('use_ollama', True))
+        model = snap.get('model')
+        if model is not None:
+            for i in range(self.model_combo.count()):
+                if self.model_combo.itemData(i) == model:
+                    self.model_combo.setCurrentIndex(i)
+                    break
+
     # =====================================================================
     # 步骤5 - 一键生成
     # =====================================================================

@@ -324,7 +324,7 @@ class ReportGenerator:
 
             return filepath
         except Exception as e:
-            logger.error(f"生成TXT报告失败: {e}")
+            logger.error(f"生成TXT报告失败: {type(e).__name__}")
             return None
 
     def generate_docx_report(self, data, ai_feedback=None, filename=None, role='STUDENT'):
@@ -342,7 +342,7 @@ class ReportGenerator:
         """
         try:
             from docx import Document
-            from docx.shared import Pt, Inches
+            from docx.shared import Pt, Inches, RGBColor
             from docx.enum.text import WD_ALIGN_PARAGRAPH
 
             data = self._filter_data_by_role(data, role)
@@ -355,22 +355,43 @@ class ReportGenerator:
 
             doc = Document()
 
+            # 确保默认样式存在，防止页眉样式错位
+            self._ensure_docx_styles(doc)
+
+            # 设置默认字体，避免样式回退问题
+            style = doc.styles['Normal']
+            font = style.font
+            font.name = '宋体'
+            font.size = Pt(12)
+
             # 标题
             title = doc.add_heading(f'{config.APP_NAME} 成绩分析报告', 0)
             title.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            # 确保标题段落样式明确
+            for run in title.runs:
+                run.font.name = '宋体'
+                run.font.size = Pt(18)
+                run.font.bold = True
 
             # 生成时间
-            doc.add_paragraph(f'生成时间：{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}')
-            doc.add_paragraph(f'报告角色：{self._get_role_label(role)}')
-            doc.add_paragraph('')
+            p = doc.add_paragraph(f'生成时间：{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph(f'报告角色：{self._get_role_label(role)}')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('')
+            p.style = doc.styles['Normal']
 
             if 'personal_scores' in includes or 'personal_rank' in includes or 'personal_trend' in includes:
                 # 基本信息
                 doc.add_heading('基本信息', level=1)
-                doc.add_paragraph(f'学生姓名：{data.get("name", "未知")}')
-                doc.add_paragraph(f'班级：{data.get("class", "未知")}')
-                doc.add_paragraph(f'考试：{data.get("exam", "未知")}')
-                doc.add_paragraph(f'年级：{data.get("grade", "未知")}')
+                p = doc.add_paragraph(f'学生姓名：{data.get("name", "未知")}')
+                p.style = doc.styles['Normal']
+                p = doc.add_paragraph(f'班级：{data.get("class", "未知")}')
+                p.style = doc.styles['Normal']
+                p = doc.add_paragraph(f'考试：{data.get("exam", "未知")}')
+                p.style = doc.styles['Normal']
+                p = doc.add_paragraph(f'年级：{data.get("grade", "未知")}')
+                p.style = doc.styles['Normal']
 
             if 'personal_scores' in includes:
                 # 成绩信息
@@ -400,7 +421,8 @@ class ReportGenerator:
                     row_cells[0].text = '平均分'
                     row_cells[1].text = f'{total / len(scores):.2f}分'
                 else:
-                    doc.add_paragraph('暂无成绩数据')
+                    p = doc.add_paragraph('暂无成绩数据')
+                    p.style = doc.styles['Normal']
 
                 # 统计分析
                 if scores:
@@ -414,11 +436,15 @@ class ReportGenerator:
                     min_subject = next(iter([k for k, v in scores.items() if v == min_score]), None)
 
                     if max_subject:
-                        doc.add_paragraph(f'最高分科目：{max_subject}（{max_score:.2f}分）')
+                        p = doc.add_paragraph(f'最高分科目：{max_subject}（{max_score:.2f}分）')
+                        p.style = doc.styles['Normal']
                     if min_subject:
-                        doc.add_paragraph(f'最低分科目：{min_subject}（{min_score:.2f}分）')
-                    doc.add_paragraph(f'各科平均分：{avg_score:.2f}分')
-                    doc.add_paragraph(f'分数极差：{max_score - min_score:.2f}分')
+                        p = doc.add_paragraph(f'最低分科目：{min_subject}（{min_score:.2f}分）')
+                        p.style = doc.styles['Normal']
+                    p = doc.add_paragraph(f'各科平均分：{avg_score:.2f}分')
+                    p.style = doc.styles['Normal']
+                    p = doc.add_paragraph(f'分数极差：{max_score - min_score:.2f}分')
+                    p.style = doc.styles['Normal']
 
             # 角色专属内容
             self._write_docx_role_section(doc, data, role)
@@ -426,18 +452,54 @@ class ReportGenerator:
             # AI反馈
             if ai_feedback:
                 doc.add_heading('AI智能评价', level=1)
-                doc.add_paragraph(ai_feedback)
+                p = doc.add_paragraph(ai_feedback)
+                p.style = doc.styles['Normal']
 
             # 页脚
-            doc.add_paragraph('')
-            doc.add_paragraph(f'报告生成完毕 - {config.APP_NAME} v{config.VERSION}')
-            doc.add_paragraph(f'反馈邮箱：{config.FEEDBACK_EMAIL}')
+            p = doc.add_paragraph('')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph(f'报告生成完毕 - {config.APP_NAME} v{config.VERSION}')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph(f'反馈邮箱：{config.FEEDBACK_EMAIL}')
+            p.style = doc.styles['Normal']
+
+            # 保存前检查样式完整性，防止页眉样式错位
+            self._validate_docx_styles(doc)
 
             doc.save(filepath)
             return filepath
         except Exception as e:
-            logger.error(f"生成DOCX报告失败: {e}")
+            logger.error(f"生成DOCX报告失败: {type(e).__name__}")
             return None
+
+    @staticmethod
+    def _ensure_docx_styles(doc):
+        """
+        确保DOCX文档的关键样式存在，防止页眉样式错位
+        如果样式缺失，添加默认回退样式
+        """
+        try:
+            # 确保 Normal 样式存在且有明确的字体设置
+            normal_style = doc.styles['Normal']
+            if not normal_style.font.name:
+                normal_style.font.name = '宋体'
+            if not normal_style.font.size:
+                normal_style.font.size = Pt(12)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _validate_docx_styles(doc):
+        """
+        在保存前验证文档样式的完整性
+        检查是否有段落缺少样式，防止页眉样式错位
+        """
+        try:
+            for paragraph in doc.paragraphs:
+                if paragraph.style is None:
+                    paragraph.style = doc.styles['Normal']
+        except Exception:
+            pass
 
     def _write_docx_role_section(self, doc, data, role):
         """在DOCX中写入角色专属内容"""
@@ -447,51 +509,80 @@ class ReportGenerator:
             if scores:
                 avg_score = sum(scores.values()) / len(scores)
                 sorted_scores = sorted(scores.items(), key=lambda x: x[1], reverse=True)
-                doc.add_paragraph(f'个人平均分：{avg_score:.2f}分')
+                p = doc.add_paragraph(f'个人平均分：{avg_score:.2f}分')
+                p.style = doc.styles['Normal']
                 if len(sorted_scores) >= 2:
-                    doc.add_paragraph(f'优势科目：{sorted_scores[0][0]}（{sorted_scores[0][1]:.2f}分）')
-                    doc.add_paragraph(f'薄弱科目：{sorted_scores[-1][0]}（{sorted_scores[-1][1]:.2f}分）')
+                    p = doc.add_paragraph(f'优势科目：{sorted_scores[0][0]}（{sorted_scores[0][1]:.2f}分）')
+                    p.style = doc.styles['Normal']
+                    p = doc.add_paragraph(f'薄弱科目：{sorted_scores[-1][0]}（{sorted_scores[-1][1]:.2f}分）')
+                    p.style = doc.styles['Normal']
                 else:
-                    doc.add_paragraph(f'科目：{sorted_scores[0][0]}（{sorted_scores[0][1]:.2f}分）')
+                    p = doc.add_paragraph(f'科目：{sorted_scores[0][0]}（{sorted_scores[0][1]:.2f}分）')
+                    p.style = doc.styles['Normal']
             doc.add_heading('学习建议', level=1)
-            doc.add_paragraph('1. 保持优势科目的学习节奏，争取更大突破')
-            doc.add_paragraph('2. 针对薄弱科目制定专项提升计划')
-            doc.add_paragraph('3. 合理安排各科学习时间，均衡发展')
-            doc.add_paragraph('4. 建立错题本，定期复习易错知识点')
+            p = doc.add_paragraph('1. 保持优势科目的学习节奏，争取更大突破')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('2. 针对薄弱科目制定专项提升计划')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('3. 合理安排各科学习时间，均衡发展')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('4. 建立错题本，定期复习易错知识点')
+            p.style = doc.styles['Normal']
         elif role == 'PARENT':
             doc.add_heading('亲子沟通建议', level=1)
-            doc.add_paragraph('1. 以鼓励为主，关注孩子的努力和进步')
-            doc.add_paragraph('2. 与孩子一起分析成绩，共同制定目标')
-            doc.add_paragraph('3. 避免过度比较，尊重孩子的个体差异')
-            doc.add_paragraph('4. 定期与老师沟通，了解在校表现')
+            p = doc.add_paragraph('1. 以鼓励为主，关注孩子的努力和进步')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('2. 与孩子一起分析成绩，共同制定目标')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('3. 避免过度比较，尊重孩子的个体差异')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('4. 定期与老师沟通，了解在校表现')
+            p.style = doc.styles['Normal']
             doc.add_heading('家庭学习环境建议', level=1)
-            doc.add_paragraph('1. 营造安静、整洁的学习空间')
-            doc.add_paragraph('2. 制定合理的作息时间表')
-            doc.add_paragraph('3. 控制电子产品使用时间')
-            doc.add_paragraph('4. 关注孩子心理健康，及时疏导压力')
+            p = doc.add_paragraph('1. 营造安静、整洁的学习空间')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('2. 制定合理的作息时间表')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('3. 控制电子产品使用时间')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('4. 关注孩子心理健康，及时疏导压力')
+            p.style = doc.styles['Normal']
         elif role == 'TEACHER':
             doc.add_heading('教学建议', level=1)
-            doc.add_paragraph('1. 根据班级整体水平调整教学进度')
-            doc.add_paragraph('2. 对薄弱知识点进行重点讲解和练习')
-            doc.add_paragraph('3. 采用分层教学，满足不同层次学生需求')
-            doc.add_paragraph('4. 加强课堂互动，提高学生参与度')
+            p = doc.add_paragraph('1. 根据班级整体水平调整教学进度')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('2. 对薄弱知识点进行重点讲解和练习')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('3. 采用分层教学，满足不同层次学生需求')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('4. 加强课堂互动，提高学生参与度')
+            p.style = doc.styles['Normal']
             stats = data.get('stats', {})
             if stats:
                 doc.add_heading('班级薄弱点分析', level=1)
                 for subject, stat in stats.items():
                     mean = stat.get('mean', 0)
-                    doc.add_paragraph(f'{subject}班级平均分：{mean:.2f}分')
+                    p = doc.add_paragraph(f'{subject}班级平均分：{mean:.2f}分')
+                    p.style = doc.styles['Normal']
         elif role == 'CLASS_TEACHER':
             doc.add_heading('班级管理建议', level=1)
-            doc.add_paragraph('1. 建立良好的班级学习氛围')
-            doc.add_paragraph('2. 关注学生心理健康，及时发现问题')
-            doc.add_paragraph('3. 加强家校沟通，形成教育合力')
-            doc.add_paragraph('4. 组织学习小组，促进互帮互助')
+            p = doc.add_paragraph('1. 建立良好的班级学习氛围')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('2. 关注学生心理健康，及时发现问题')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('3. 加强家校沟通，形成教育合力')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('4. 组织学习小组，促进互帮互助')
+            p.style = doc.styles['Normal']
             doc.add_heading('学生个体关注', level=1)
-            doc.add_paragraph('1. 关注成绩波动较大的学生')
-            doc.add_paragraph('2. 对学习困难学生进行个别辅导')
-            doc.add_paragraph('3. 鼓励优秀学生发挥榜样作用')
-            doc.add_paragraph('4. 关注学生综合素质发展')
+            p = doc.add_paragraph('1. 关注成绩波动较大的学生')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('2. 对学习困难学生进行个别辅导')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('3. 鼓励优秀学生发挥榜样作用')
+            p.style = doc.styles['Normal']
+            p = doc.add_paragraph('4. 关注学生综合素质发展')
+            p.style = doc.styles['Normal']
         elif role in ('GRADE_LEADER_SB', 'GRADE_LEADER_NJ'):
             doc.add_heading('多班级对比', level=1)
             class_rankings = data.get('class_rankings', [])
@@ -563,7 +654,7 @@ class ReportGenerator:
 
             return filepath
         except Exception as e:
-            logger.error(f"生成班级报告失败: {e}")
+            logger.error(f"生成班级报告失败: {type(e).__name__}")
             return None
 
     def generate_grade_report(self, grade_data, exam_name, ai_feedback=None, role='GRADE_LEADER_NJ'):
@@ -617,7 +708,7 @@ class ReportGenerator:
 
             return filepath
         except Exception as e:
-            logger.error(f"生成年级报告失败: {e}")
+            logger.error(f"生成年级报告失败: {type(e).__name__}")
             return None
 
     def get_report_info_items(self):
@@ -630,7 +721,7 @@ class ReportGenerator:
         try:
             return config.REPORT_INFO_ITEMS
         except Exception as e:
-            logger.error(f"获取报告信息项失败: {e}")
+            logger.error(f"获取报告信息项失败: {type(e).__name__}")
             return []
 
     def generate_custom_report(self, template_path, data, role='STUDENT'):
@@ -649,7 +740,7 @@ class ReportGenerator:
             data = self._filter_data_by_role(data, role)
 
             if not os.path.exists(template_path):
-                logger.error(f"模板文件不存在: {template_path}")
+                logger.error(f"模板文件不存在: {os.path.basename(template_path)}")
                 return None
 
             with open(template_path, 'r', encoding='utf-8') as f:
@@ -670,5 +761,5 @@ class ReportGenerator:
 
             return filepath
         except Exception as e:
-            logger.error(f"生成自定义报告失败: {e}")
+            logger.error(f"生成自定义报告失败: {type(e).__name__}")
             return None

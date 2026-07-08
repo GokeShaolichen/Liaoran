@@ -227,6 +227,29 @@ class Step2Mixin:
             self._import_status.setText('导入失败')
             QMessageBox.critical(self, '导入失败', f'数据导入失败:\n{error_msg}')
 
+    def _save_step2_snapshot(self):
+        """保存步骤2的用户输入快照"""
+        self._step_snapshots['step2'] = {
+            'exam_name': self.exam_name_input.text(),
+            'exam_date': self.exam_date_input.date().toString('yyyy-MM-dd'),
+            'grade': self.grade_input.text(),
+            'class_name': self.class_name_input.text(),
+        }
+
+    def _restore_step2_snapshot(self):
+        """恢复步骤2的用户输入快照"""
+        snap = self._step_snapshots.get('step2')
+        if not snap:
+            return
+        if snap.get('exam_name'):
+            self.exam_name_input.setText(snap['exam_name'])
+        if snap.get('exam_date'):
+            self.exam_date_input.setDate(QDate.fromString(snap['exam_date'], 'yyyy-MM-dd'))
+        if snap.get('grade'):
+            self.grade_input.setText(snap['grade'])
+        if snap.get('class_name'):
+            self.class_name_input.setText(snap['class_name'])
+
     # =====================================================================
     # 步骤3 - 设置配置
     # =====================================================================

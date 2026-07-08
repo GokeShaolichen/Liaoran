@@ -40,7 +40,9 @@ try:
         ],
         'Darwin': [
             '/System/Library/Fonts/STHeiti Light.ttc',
-            '/System/Library/Fonts/PingFang.ttc'
+            '/System/Library/Fonts/PingFang.ttc',
+            '/System/Library/Fonts/Hiragino Sans GB.ttc',
+            '/Library/Fonts/Arial Unicode.ttf'
         ]
     }
     for font_path in font_paths.get(system, []):
@@ -50,10 +52,20 @@ try:
 except:
     pass
 
-# 设置全局字体
-# pyecharts 2.x 中通过 TextStyleOpts 或 InitOpts 设置字体
-# 注意：CurrentConfig.GLOBAL_ENV 在 pyecharts 2.1.0+ 中是 jinja2.Environment 对象，不可覆盖
-pyecharts_global_font = pyecharts_font
+# 获取平台优化字体列表
+_platform_fonts = config.get_platform_fonts()
+# 优先使用检测到的字体文件路径，否则使用平台字体回退列表中的第一个
+pyecharts_global_font = pyecharts_font if pyecharts_font != 'Noto Sans CJK SC' else (_platform_fonts[0] if _platform_fonts else 'Noto Sans CJK SC')
+
+
+def _make_textstyle(font_size=None, font_weight=None):
+    """创建带平台优化字体的 TextStyleOpts"""
+    kwargs = {'font_family': pyecharts_global_font}
+    if font_size is not None:
+        kwargs['font_size'] = font_size
+    if font_weight is not None:
+        kwargs['font_weight'] = font_weight
+    return opts.TextStyleOpts(**kwargs)
 
 
 class ChartGenerator:
@@ -132,6 +144,34 @@ class ChartGenerator:
         
         # 线程锁，用于保护 chart_count 自增操作
         self._save_lock = threading.Lock()
+        
+        # 平台优化字体
+        self.chart_font = pyecharts_global_font
+    
+    def _title_opts(self, title, subtitle=None, font_size=18):
+        """生成带明确字体设置的 TitleOpts"""
+        return opts.TitleOpts(
+            title=title,
+            subtitle=subtitle,
+            title_textstyle_opts=_make_textstyle(font_size=font_size, font_weight='bold')
+        )
+    
+    def _label_opts(self, is_show=True, position="inside", font_size=12):
+        """生成带明确字体设置的 LabelOpts"""
+        return opts.LabelOpts(
+            is_show=is_show,
+            position=position,
+            font_size=font_size,
+            font_family=self.chart_font
+        )
+    
+    def _axis_label_opts(self, rotate=0, font_size=12):
+        """生成带明确字体设置的坐标轴 LabelOpts"""
+        return opts.LabelOpts(
+            rotate=rotate,
+            font_size=font_size,
+            font_family=self.chart_font
+        )
     
     def format_title(self, template, params):
         """格式化标题，替换占位符。
@@ -157,7 +197,14 @@ class ChartGenerator:
             self.current_theme = self.themes[theme_name]
             return True
         return False
-    
+
+    def _sanitize_path(self, base_dir, user_input):
+        """防止路径遍历：确保最终路径在 base_dir 内"""
+        normalized = os.path.normpath(os.path.join(base_dir, user_input))
+        if not normalized.startswith(os.path.abspath(base_dir)):
+            raise ValueError(f"非法路径: {user_input}")
+        return normalized
+
     def _save_chart(self, chart, prefix):
         """保存图表到文件，使用中文文件名"""
         with self._save_lock:
@@ -211,9 +258,89 @@ class ChartGenerator:
         }
         cn_prefix = prefix_map.get(prefix, prefix)
         filename = f"{cn_prefix}_{datetime.now().strftime('%Y年%m月%d日_%H%M%S')}_{count}.html"
-        filepath = os.path.join(self.output_dir, filename)
+        filepath = self._sanitize_path(self.output_dir, filename)
         chart.render(filepath)
         return filepath
+    
+    # ==================== 热力图大数据优化辅助方法 ====================
+    
+    def _get_heatmap_init_opts(self, data_count):
+        """
+        根据数据量返回热力图 InitOpts
+        大数据量时禁用动画以提升渲染性能
+        """
+        if data_count > 500:
+            return opts.InitOpts(
+                theme=self.current_theme,
+                animation=False,
+                animation_opts=False
+            )
+        return opts.InitOpts(theme=self.current_theme)
+    
+    def _get_heatmap_visualmap_opts(self, min_val, max_val, data_count):
+        """
+        根据数据量返回优化的 VisualMapOpts
+        大数据量时使用分段式 visualmap 减少渲染复杂度
+        """
+        if data_count > 500:
+            # 大数据量：使用分段式，减少颜色渐变计算
+            pieces = []
+            step = (max_val - min_val) / 5 if max_val > min_val else 1
+            for i in range(5):
+                low = min_val + step * i
+                high = min_val + step * (i + 1)
+                pieces.append({
+                    'min': low,
+                    'max': high,
+                    'label': f'{low:.0f}-{high:.0f}'
+                })
+            return opts.VisualMapOpts(
+                is_piecewise=True,
+                pieces=pieces,
+                is_show=True,
+                pos_left="center",
+                orient="horizontal"
+            )
+        elif data_count > 100:
+            # 中等数据量：使用连续型但简化
+            return opts.VisualMapOpts(
+                min_=min_val,
+                max_=max_val,
+                is_show=True,
+                pos_left="center",
+                orient="horizontal"
+            )
+        else:
+            # 小数据量：使用默认连续型
+            return opts.VisualMapOpts(min_=min_val, max_=max_val)
+    
+    def _optimize_heatmap_data(self, data, threshold=500):
+        """
+        对热力图数据进行降采样优化
+        当数据量超过阈值时，按分数区间聚合统计
+        
+        Args:
+            data: 热力图原始数据 [[x, y, value], ...]
+            threshold: 数据量阈值
+            
+        Returns:
+            list: 优化后的数据
+        """
+        if len(data) <= threshold:
+            return data
+        
+        # 大数据量时，按坐标聚合（相同坐标取平均值）
+        from collections import defaultdict
+        aggregated = defaultdict(list)
+        for item in data:
+            key = (item[0], item[1])
+            aggregated[key].append(item[2])
+        
+        optimized = []
+        for (x, y), values in aggregated.items():
+            optimized.append([x, y, sum(values) / len(values)])
+        
+        return optimized
     
     # ==================== 任课教师图表 (40种) ====================
     
@@ -230,8 +357,8 @@ class ChartGenerator:
         # 动态计算Y轴最大值
         y_max = max(scores) * 1.1 if scores else 100
         bar.set_global_opts(
-            title_opts=opts.TitleOpts(title=title, subtitle="按成绩降序排列"),
-            xaxis_opts=opts.AxisOpts(name="学生", axislabel_opts=opts.LabelOpts(rotate=45)),
+            title_opts=self._title_opts(title, subtitle="按成绩降序排列"),
+            xaxis_opts=opts.AxisOpts(name="学生", axislabel_opts=self._axis_label_opts(rotate=45)),
             yaxis_opts=opts.AxisOpts(name="分数", min_=0, max_=int(y_max)),
             datazoom_opts=[opts.DataZoomOpts(type_='slider')]
         )
@@ -397,12 +524,19 @@ class ChartGenerator:
         """教师11: 成绩热力图"""
         title = self.format_title(self.title_templates['teacher_heatmap'], params)
         
-        heatmap = HeatMap(init_opts=opts.InitOpts(theme=self.current_theme))
+        # 大数据量优化
+        data_count = len(data_matrix) if isinstance(data_matrix, list) else 0
+        optimized_data = self._optimize_heatmap_data(data_matrix, threshold=500)
+        
+        heatmap = HeatMap(init_opts=self._get_heatmap_init_opts(data_count))
         heatmap.add_xaxis(x_labels)
-        heatmap.add_yaxis("学生", y_labels, data_matrix)
+        heatmap.add_yaxis(
+            "学生", y_labels, optimized_data,
+            label_opts=self._label_opts(is_show=data_count <= 100, position="inside")
+        )
         heatmap.set_global_opts(
-            title_opts=opts.TitleOpts(title=title),
-            visualmap_opts=opts.VisualMapOpts(min_=0, max_=100)
+            title_opts=self._title_opts(title),
+            visualmap_opts=self._get_heatmap_visualmap_opts(0, 100, data_count)
         )
         return self._save_chart(heatmap, "t_heatmap")
     
@@ -1381,17 +1515,20 @@ class ChartGenerator:
             for j, val in enumerate(row):
                 heat_data.append([j, i, val])
         
-        heatmap = HeatMap(init_opts=opts.InitOpts(theme=self.current_theme))
+        # 大数据量优化
+        data_count = len(heat_data)
+        optimized_data = self._optimize_heatmap_data(heat_data, threshold=500)
+        
+        heatmap = HeatMap(init_opts=self._get_heatmap_init_opts(data_count))
         heatmap.add_xaxis(subjects)
-        heatmap.add_yaxis("成绩", students, heat_data,
-                          label_opts=opts.LabelOpts(is_show=True, position="inside"))
+        heatmap.add_yaxis(
+            "成绩", students, optimized_data,
+            label_opts=self._label_opts(is_show=data_count <= 100, position="inside")
+        )
         heatmap.set_global_opts(
-            title_opts=opts.TitleOpts(title=title),
+            title_opts=self._title_opts(title),
             tooltip_opts=opts.TooltipOpts(trigger="axis"),
-            visualmap_opts=opts.VisualMapOpts(
-                min_=0, max_=100, is_show=True, pos_left="center",
-                orient="horizontal"
-            )
+            visualmap_opts=self._get_heatmap_visualmap_opts(0, 100, data_count)
         )
         return self._save_chart(heatmap, "h_student_heatmap")
     
@@ -1406,13 +1543,19 @@ class ChartGenerator:
             for j, val in enumerate(row):
                 heat_data.append([j, i, val])
         
+        # 大数据量优化
+        data_count = len(heat_data)
+        optimized_data = self._optimize_heatmap_data(heat_data, threshold=500)
+        
         max_rank = max(max(r) for r in rank_matrix) if rank_matrix else 50
-        heatmap = HeatMap(init_opts=opts.InitOpts(theme=self.current_theme))
+        heatmap = HeatMap(init_opts=self._get_heatmap_init_opts(data_count))
         heatmap.add_xaxis(exams)
-        heatmap.add_yaxis("排名", students, heat_data,
-                          label_opts=opts.LabelOpts(is_show=True, position="inside"))
+        heatmap.add_yaxis(
+            "排名", students, optimized_data,
+            label_opts=self._label_opts(is_show=data_count <= 100, position="inside")
+        )
         heatmap.set_global_opts(
-            title_opts=opts.TitleOpts(title=title),
+            title_opts=self._title_opts(title),
             visualmap_opts=opts.VisualMapOpts(
                 min_=1, max_=max_rank, is_show=True,
                 pos_left="center", orient="horizontal",
@@ -2227,13 +2370,19 @@ class ChartGenerator:
             for j, subj in enumerate(subjects):
                 data.append([j, i, score_matrix[i][j]])
         
-        heatmap = HeatMap(init_opts=opts.InitOpts(theme=self.current_theme))
+        # 大数据量优化
+        data_count = len(data)
+        optimized_data = self._optimize_heatmap_data(data, threshold=500)
+        
+        heatmap = HeatMap(init_opts=self._get_heatmap_init_opts(data_count))
         heatmap.add_xaxis(subjects)
-        heatmap.add_yaxis("成绩", exams, data,
-                          label_opts=opts.LabelOpts(is_show=True, position="inside"))
+        heatmap.add_yaxis(
+            "成绩", exams, optimized_data,
+            label_opts=self._label_opts(is_show=data_count <= 100, position="inside")
+        )
         heatmap.set_global_opts(
-            title_opts=opts.TitleOpts(title=title),
-            visualmap_opts=opts.VisualMapOpts(min_=0, max_=100, is_piecewise=True)
+            title_opts=self._title_opts(title),
+            visualmap_opts=self._get_heatmap_visualmap_opts(0, 100, data_count)
         )
         return self._save_chart(heatmap, "p_heatmap")
     
@@ -2585,13 +2734,19 @@ class ChartGenerator:
             for j, subj in enumerate(subjects):
                 data.append([j, i, score_matrix[i][j]])
         
-        heatmap = HeatMap(init_opts=opts.InitOpts(theme=self.current_theme))
+        # 大数据量优化
+        data_count = len(data)
+        optimized_data = self._optimize_heatmap_data(data, threshold=500)
+        
+        heatmap = HeatMap(init_opts=self._get_heatmap_init_opts(data_count))
         heatmap.add_xaxis(subjects)
-        heatmap.add_yaxis("均分", class_names, data,
-                          label_opts=opts.LabelOpts(is_show=True, position="inside"))
+        heatmap.add_yaxis(
+            "均分", class_names, optimized_data,
+            label_opts=self._label_opts(is_show=data_count <= 100, position="inside")
+        )
         heatmap.set_global_opts(
-            title_opts=opts.TitleOpts(title=title),
-            visualmap_opts=opts.VisualMapOpts(min_=0, max_=100, is_piecewise=True)
+            title_opts=self._title_opts(title),
+            visualmap_opts=self._get_heatmap_visualmap_opts(0, 100, data_count)
         )
         return self._save_chart(heatmap, "d_class_heatmap")
     
@@ -2604,13 +2759,19 @@ class ChartGenerator:
             for j, subj in enumerate(subjects):
                 data.append([j, i, score_matrix[i][j]])
         
-        heatmap = HeatMap(init_opts=opts.InitOpts(theme=self.current_theme))
+        # 大数据量优化
+        data_count = len(data)
+        optimized_data = self._optimize_heatmap_data(data, threshold=500)
+        
+        heatmap = HeatMap(init_opts=self._get_heatmap_init_opts(data_count))
         heatmap.add_xaxis(subjects)
-        heatmap.add_yaxis("均分", exams, data,
-                          label_opts=opts.LabelOpts(is_show=True, position="inside"))
+        heatmap.add_yaxis(
+            "均分", exams, optimized_data,
+            label_opts=self._label_opts(is_show=data_count <= 100, position="inside")
+        )
         heatmap.set_global_opts(
-            title_opts=opts.TitleOpts(title=title),
-            visualmap_opts=opts.VisualMapOpts(min_=0, max_=100, is_piecewise=True)
+            title_opts=self._title_opts(title),
+            visualmap_opts=self._get_heatmap_visualmap_opts(0, 100, data_count)
         )
         return self._save_chart(heatmap, "d_grade_heatmap")
     
@@ -2623,13 +2784,20 @@ class ChartGenerator:
             for j, rng in enumerate(ranges):
                 data.append([j, i, count_matrix[i][j]])
         
-        heatmap = HeatMap(init_opts=opts.InitOpts(theme=self.current_theme))
+        # 大数据量优化
+        data_count = len(data)
+        optimized_data = self._optimize_heatmap_data(data, threshold=500)
+        
+        max_count = max(d[2] for d in data) if data else 100
+        heatmap = HeatMap(init_opts=self._get_heatmap_init_opts(data_count))
         heatmap.add_xaxis(ranges)
-        heatmap.add_yaxis("人数", class_names, data,
-                          label_opts=opts.LabelOpts(is_show=True, position="inside"))
+        heatmap.add_yaxis(
+            "人数", class_names, optimized_data,
+            label_opts=self._label_opts(is_show=data_count <= 100, position="inside")
+        )
         heatmap.set_global_opts(
-            title_opts=opts.TitleOpts(title=title),
-            visualmap_opts=opts.VisualMapOpts(min_=0, is_piecewise=True)
+            title_opts=self._title_opts(title),
+            visualmap_opts=self._get_heatmap_visualmap_opts(0, max_count, data_count)
         )
         return self._save_chart(heatmap, "d_score_range_heatmap")
     
@@ -2642,13 +2810,24 @@ class ChartGenerator:
             for j, exam in enumerate(exams):
                 data.append([j, i, rank_matrix[i][j]])
         
-        heatmap = HeatMap(init_opts=opts.InitOpts(theme=self.current_theme))
+        # 大数据量优化
+        data_count = len(data)
+        optimized_data = self._optimize_heatmap_data(data, threshold=500)
+        
+        max_rank = max(d[2] for d in data) if data else 50
+        heatmap = HeatMap(init_opts=self._get_heatmap_init_opts(data_count))
         heatmap.add_xaxis(exams)
-        heatmap.add_yaxis("排名", class_names, data,
-                          label_opts=opts.LabelOpts(is_show=True, position="inside"))
+        heatmap.add_yaxis(
+            "排名", class_names, optimized_data,
+            label_opts=self._label_opts(is_show=data_count <= 100, position="inside")
+        )
         heatmap.set_global_opts(
-            title_opts=opts.TitleOpts(title=title),
-            visualmap_opts=opts.VisualMapOpts(is_piecewise=True)
+            title_opts=self._title_opts(title),
+            visualmap_opts=opts.VisualMapOpts(
+                min_=1, max_=max_rank, is_show=True,
+                pos_left="center", orient="horizontal",
+                is_inverse=True
+            )
         )
         return self._save_chart(heatmap, "d_rank_heatmap")
     

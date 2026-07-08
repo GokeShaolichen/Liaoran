@@ -76,6 +76,9 @@ class WorkflowScreen(
         self.selected_ollama_model = config.DEFAULT_AI_MODEL
         self.auto_role = ''  # 自动识别的角色
 
+        # 步骤数据快照，用于步骤间回退/前进时恢复用户输入
+        self._step_snapshots = {}
+
         # AI模块
         self.ai_module = SmartAIModule()
 
@@ -217,6 +220,19 @@ class WorkflowScreen(
     # =====================================================================
 
     def _goto_step(self, step_index):
+        # 保存当前步骤的用户输入快照
+        current_step = self.stack.currentIndex()
+        if current_step == 1:
+            self._save_step2_snapshot()
+        elif current_step == 2:
+            self._save_step3_snapshot()
+        elif current_step == 3:
+            self._save_step4_snapshot()
+        elif current_step == 4:
+            self._save_step5_snapshot()
+        elif current_step == 5:
+            self._save_step6_snapshot()
+
         self.step_indicator.set_current_step(step_index)
         self.stack.setCurrentIndex(step_index)
 
@@ -226,6 +242,18 @@ class WorkflowScreen(
             self._prepare_step3()
         elif step_index == 3:
             self._prepare_step4()
+
+        # 恢复目标步骤的用户输入快照
+        if step_index == 1:
+            self._restore_step2_snapshot()
+        elif step_index == 2:
+            self._restore_step3_snapshot()
+        elif step_index == 3:
+            self._restore_step4_snapshot()
+        elif step_index == 4:
+            self._restore_step5_snapshot()
+        elif step_index == 5:
+            self._restore_step6_snapshot()
 
     def closeEvent(self, event):
         """关闭时停止工作线程和Ollama进程"""

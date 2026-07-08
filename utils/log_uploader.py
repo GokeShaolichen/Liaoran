@@ -9,6 +9,7 @@
 """
 
 import os
+import re
 import shutil
 import threading
 import logging
@@ -24,6 +25,17 @@ try:
     _PUSH_URL = remote_config.LOG_REPO_URL_WITH_TOKEN
 except Exception:
     _PUSH_URL = getattr(config, 'LOG_UPLOAD_REPO_URL', '')
+
+
+def _sanitize_url(url):
+    """脱敏 URL 中的 token"""
+    if not url:
+        return url
+    # 匹配 https://token@host/... 或 https://oauth2:token@host/...
+    sanitized = re.sub(r'://[^@]+@', '://***@', url)
+    # 匹配 URL 查询参数中的 token
+    sanitized = re.sub(r'([?&])(token|access_token|private_token)=([^&]+)', r'\1\2=***', sanitized)
+    return sanitized
 
 
 class LogUploader:
@@ -53,10 +65,19 @@ class LogUploader:
         try:
             import dulwich.porcelain
             import dulwich.client
-            return True
         except ImportError:
             logger.warning("[日志上传] dulwich 库未安装，日志自动上传功能不可用")
             return False
+
+        if not _PUSH_URL:
+            logger.warning("[日志上传] 未配置日志上传仓库 URL，日志自动上传功能不可用")
+            return False
+
+        if not (_PUSH_URL.startswith('http://') or _PUSH_URL.startswith('https://') or _PUSH_URL.startswith('git@')):
+            logger.warning(f"[日志上传] 无效的仓库 URL，日志自动上传功能不可用。URL: {_sanitize_url(_PUSH_URL)}")
+            return False
+
+        return True
 
     def start_periodic_upload(self):
         """启动定时上传（在后台线程中定期执行，不依赖 Qt）"""
@@ -78,7 +99,7 @@ class LogUploader:
                 try:
                     self.upload_logs()
                 except Exception as e:
-                    logger.error(f"[日志上传] 定时上传失败: {e}")
+                    logger.error(f"[日志上传] 定时上传失败: {type(e).__name__}")
 
     def stop_periodic_upload(self):
         """停止定时上传"""
@@ -123,7 +144,7 @@ class LogUploader:
             porcelain.clone(_PUSH_URL, log_repo_dir)
             return log_repo_dir
         except Exception as e:
-            logger.warning(f"[日志上传] 克隆日志仓库失败: {e}")
+            logger.warning(f"[日志上传] 克隆日志仓库失败: {type(e).__name__}")
             # 回退：初始化空仓库
             os.makedirs(log_repo_dir, exist_ok=True)
             try:
@@ -136,7 +157,7 @@ class LogUploader:
                                 author='Liaoran Bot <bot@liaoran.com>',
                                 committer='Liaoran Bot <bot@liaoran.com>')
             except Exception as init_err:
-                logger.warning(f"[日志上传] 初始化空仓库失败: {init_err}")
+                logger.warning(f"[日志上传] 初始化空仓库失败: {type(init_err).__name__}")
             return log_repo_dir
 
     def upload_logs(self):
@@ -194,7 +215,7 @@ class LogUploader:
                 shutil.copy2(src_path, dest_path)
                 uploaded += 1
             except Exception as e:
-                logger.error(f"[日志上传] 复制日志失败 {dest_name}: {e}")
+                logger.error(f"[日志上传] 复制日志失败 {dest_name}: {type(e).__name__}")
 
         if uploaded == 0:
             return True
@@ -216,10 +237,10 @@ class LogUploader:
                 logger.info(f"[日志上传] 成功上传 {uploaded} 个日志文件到分支 {branch_name}")
                 return True
             except Exception as push_err:
-                logger.warning(f"[日志上传] 推送失败（已本地保存）: {push_err}")
+                logger.warning(f"[日志上传] 推送失败（已本地保存）: {type(push_err).__name__}")
                 return True
         except Exception as e:
-            logger.error(f"[日志上传] Git 操作失败: {e}")
+            logger.error(f"[日志上传] Git 操作失败: {type(e).__name__}")
             return False
 
     def _collect_log_files(self):

@@ -708,7 +708,7 @@ class DeveloperToolsScreen(QWidget):
             self._export_result_label.setStyleSheet(
                 f"color: {ERROR}; background: transparent;"
             )
-            self.logger.error(f'导出失败：{message}')
+            self.logger.error('导出失败')
 
         self._export_worker = None
 
@@ -767,7 +767,7 @@ class DeveloperToolsScreen(QWidget):
                                    f'已恢复 {restored_count} 条记录')
             self._load_recycle_bin()
         except Exception as e:
-            self.logger.error(f'恢复数据失败：{str(e)}')
+            self.logger.error(f'恢复数据失败：{type(e).__name__}')
             QMessageBox.critical(self, '错误', f'恢复失败：{str(e)}')
 
     # ===== Section 4: 数据库与配置（QDialog弹窗） =====
@@ -854,7 +854,7 @@ class DeveloperToolsScreen(QWidget):
             self.logger.info('一键初始化：配置已恢复为默认值')
             QMessageBox.information(self, '成功', '配置已恢复为默认值')
         except Exception as e:
-            self.logger.error(f'一键初始化失败: {e}')
+            self.logger.error(f'一键初始化失败: {type(e).__name__}')
             QMessageBox.critical(self, '错误', f'初始化失败：{str(e)}')
 
     def _factory_reset(self):
@@ -895,7 +895,7 @@ class DeveloperToolsScreen(QWidget):
             self.logger.info('恢复出厂设置：所有数据已清空，配置已恢复为默认值')
             QMessageBox.information(self, '成功', '已恢复出厂设置，所有数据已清空')
         except Exception as e:
-            self.logger.error(f'恢复出厂设置失败: {e}')
+            self.logger.error(f'恢复出厂设置失败: {type(e).__name__}')
             QMessageBox.critical(self, '错误', f'恢复出厂设置失败：{str(e)}')
 
     def _show_info_dialog(self, title, info_text):

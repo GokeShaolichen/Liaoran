@@ -107,7 +107,7 @@ def _fetch_code_from_remote(code):
             timeout=15,
         )
         if result.returncode != 0:
-            logger.error(f"[激活] 克隆失败: {result.stderr}")
+            logger.error(f"[激活] 克隆失败 (returncode={result.returncode})")
             return None
 
         # 读取激活码文件
@@ -122,7 +122,7 @@ def _fetch_code_from_remote(code):
         logger.error("[激活] 克隆超时")
         return None
     except Exception as e:
-        logger.error(f"[激活] 从远程读取激活码失败: {e}")
+        logger.error(f"[激活] 从远程读取激活码失败: {type(e).__name__}")
         return None
     finally:
         if tmp_dir:
@@ -300,8 +300,8 @@ def _do_activate(code, description, fingerprint=None, is_reactivation=False, cod
         logger.info(f"[激活] {action}: {code} ({description})")
         return True, f'{action}！'
     except Exception as e:
-        logger.error(f"[激活] 操作失败: {e}")
-        return False, f'激活失败: {e}'
+        logger.error(f"[激活] 操作失败: {type(e).__name__}")
+        return False, f'激活失败: {type(e).__name__}'
 
 
 def _mark_code_used_remote(code, fingerprint, device_name, activated_at):

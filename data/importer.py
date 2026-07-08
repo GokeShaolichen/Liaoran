@@ -10,6 +10,7 @@
 
 import os
 import re
+import unicodedata
 from datetime import datetime
 from typing import Dict, List, Tuple
 
@@ -89,6 +90,8 @@ class FlexibleImporter:
                 df = pd.read_excel(file_path, engine='xlrd')
 
             df = df.fillna('')
+            # 对字符串列进行全角字符规范化（处理中文引号、全角括号等）
+            df = self._normalize_dataframe(df)
 
             format_type, column_mapping = self._detect_format(df)
 
@@ -641,6 +644,37 @@ class FlexibleImporter:
 
         return self.db.add_student(name, class_id)
 
+    def _normalize_dataframe(self, df):
+        """
+        对 DataFrame 中的字符串列进行全角字符规范化
+        处理中文引号、全角括号、全角空格等
+        """
+        for col in df.columns:
+            if df[col].dtype == object:
+                df[col] = df[col].apply(
+                    lambda x: self._normalize_text(x) if pd.notna(x) and x != '' else x
+                )
+        # 同时规范化列名
+        df.columns = [self._normalize_text(str(c)) for c in df.columns]
+        return df
+
+    @staticmethod
+    def _normalize_text(text):
+        """规范化单个文本"""
+        if text is None:
+            return ''
+        text = str(text)
+        # 使用 NFKC 规范化全角字符
+        text = unicodedata.normalize('NFKC', text)
+        # 处理中文引号
+        text = text.replace('\u201c', '"').replace('\u201d', '"')
+        text = text.replace('\u2018', "'").replace('\u2019', "'")
+        # 处理全角括号
+        text = text.replace('（', '(').replace('）', ')')
+        # 处理全角空格
+        text = text.replace('\u3000', ' ')
+        return text.strip()
+
     def import_with_preview(self, file_path: str) -> Dict:
         """
         预览导入数据（不实际导入）
@@ -658,6 +692,8 @@ class FlexibleImporter:
                 df = pd.read_excel(file_path, engine='xlrd', nrows=5)
 
             df = df.fillna('')
+            # 对字符串列进行全角字符规范化
+            df = self._normalize_dataframe(df)
 
             format_type, column_mapping = self._detect_format(df)
 

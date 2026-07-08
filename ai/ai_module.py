@@ -213,7 +213,7 @@ class SmartAIModule:
                 feedback += "\n\n---\n【声明】以上评价内容由人工智能模型自动生成，仅供参考，不能替代教师的专业判断。使用前请人工审核。AI内容的准确性由模型提供方负责，与本软件开发者无关。\n"
                 return feedback, None
             except Exception as e:
-                logger.error(f"生成原始评价失败: {e}")
+                logger.error(f"生成原始评价失败: {type(e).__name__}")
                 return self._generate_offline_feedback(student, class_avg, history_data), None
         else:
             # 离线模式
@@ -249,7 +249,7 @@ class SmartAIModule:
                 feedback += "\n\n---\n【声明】以上班级分析内容由人工智能模型自动生成，仅供参考，不能替代教师的专业判断。使用前请人工审核。AI内容的准确性由模型提供方负责，与本软件开发者无关。\n"
                 return feedback, None
             except Exception as e:
-                logger.error(f"生成原始班级分析失败: {e}")
+                logger.error(f"生成原始班级分析失败: {type(e).__name__}")
                 return self._generate_offline_class_feedback(class_data), None
         else:
             return self._generate_offline_class_feedback(class_data), None

@@ -231,7 +231,7 @@ class DatabaseManager:
 
             self.cleanup_expired_data()
         except Exception as e:
-            logger.error(f"初始化数据库失败: {e}")
+            logger.error(f"初始化数据库失败: {type(e).__name__}")
             if conn:
                 conn.close()
 
@@ -305,7 +305,7 @@ class DatabaseManager:
 
             return result
         except Exception as e:
-            logger.error(f"获取考试信息失败 (exam_id={exam_id}): {e}")
+            logger.error(f"获取考试信息失败 (exam_id={exam_id}): {type(e).__name__}")
             return None
         finally:
             if conn:
@@ -332,20 +332,24 @@ class DatabaseManager:
 
         updates = []
         params_list = []
+        used_columns = []
 
         if name is not None:
             updates.append('name = ?')
             params_list.append(name)
+            used_columns.append('name')
         if date is not None:
             updates.append('date = ?')
             params_list.append(date)
+            used_columns.append('date')
         if grade is not None:
             updates.append('grade = ?')
             params_list.append(grade)
+            used_columns.append('grade')
 
         if updates:
+            _validate_columns('exams', used_columns)
             params_list.append(exam_id)
-            _validate_columns('exams', ['name', 'date', 'grade'])
             cursor.execute(f'UPDATE exams SET {", ".join(updates)} WHERE id = ?', params_list)
 
         conn.commit()
@@ -429,17 +433,20 @@ class DatabaseManager:
 
         updates = []
         params_list = []
+        used_columns = []
 
         for key in ['a_line', 'b_line', 'c_line', 'full_score', 'ranking_method', 'score_precision', 'description']:
             if key in kwargs:
                 updates.append(f'{key} = ?')
                 params_list.append(kwargs[key])
+                used_columns.append(key)
 
         if updates:
+            used_columns.append('updated_at')
             updates.append('updated_at = ?')
             params_list.append(datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
             params_list.append(exam_id)
-            _validate_columns('exam_params', ['a_line', 'b_line', 'c_line', 'full_score', 'ranking_method', 'score_precision', 'description', 'updated_at'])
+            _validate_columns('exam_params', used_columns)
             cursor.execute(f'UPDATE exam_params SET {", ".join(updates)} WHERE exam_id = ?', params_list)
 
         conn.commit()
@@ -503,17 +510,20 @@ class DatabaseManager:
 
         updates = []
         params_list = []
+        used_columns = []
 
         if name is not None:
             updates.append('name = ?')
             params_list.append(name)
+            used_columns.append('name')
         if grade is not None:
             updates.append('grade = ?')
             params_list.append(grade)
+            used_columns.append('grade')
 
         if updates:
+            _validate_columns('classes', used_columns)
             params_list.append(class_id)
-            _validate_columns('classes', ['name', 'grade'])
             cursor.execute(f'UPDATE classes SET {", ".join(updates)} WHERE id = ?', params_list)
 
         conn.commit()
@@ -631,20 +641,24 @@ class DatabaseManager:
 
         updates = []
         params_list = []
+        used_columns = []
 
         if name is not None:
             updates.append('name = ?')
             params_list.append(name)
+            used_columns.append('name')
         if class_id is not None:
             updates.append('class_id = ?')
             params_list.append(class_id)
+            used_columns.append('class_id')
         if student_id_text is not None:
             updates.append('student_id = ?')
             params_list.append(student_id_text)
+            used_columns.append('student_id')
 
         if updates:
+            _validate_columns('students', used_columns)
             params_list.append(student_id)
-            _validate_columns('students', ['name', 'class_id', 'student_id'])
             cursor.execute(f'UPDATE students SET {", ".join(updates)} WHERE id = ?', params_list)
 
         conn.commit()
@@ -714,17 +728,20 @@ class DatabaseManager:
 
         updates = []
         params_list = []
+        used_columns = []
 
         if name is not None:
             updates.append('name = ?')
             params_list.append(name)
+            used_columns.append('name')
         if full_score is not None:
             updates.append('full_score = ?')
             params_list.append(full_score)
+            used_columns.append('full_score')
 
         if updates:
+            _validate_columns('subjects', used_columns)
             params_list.append(subject_id)
-            _validate_columns('subjects', ['name', 'full_score'])
             cursor.execute(f'UPDATE subjects SET {", ".join(updates)} WHERE id = ?', params_list)
 
         conn.commit()
@@ -914,23 +931,28 @@ class DatabaseManager:
 
         updates = []
         params_list = []
+        used_columns = []
 
         if score is not None:
             updates.append('score = ?')
             params_list.append(score)
+            used_columns.append('score')
         if rank is not None:
             updates.append('rank = ?')
             params_list.append(rank)
+            used_columns.append('rank')
         if class_rank is not None:
             updates.append('class_rank = ?')
             params_list.append(class_rank)
+            used_columns.append('class_rank')
         if grade_rank is not None:
             updates.append('grade_rank = ?')
             params_list.append(grade_rank)
+            used_columns.append('grade_rank')
 
         if updates:
+            _validate_columns('scores', used_columns)
             params_list.append(score_id)
-            _validate_columns('scores', ['score', 'rank', 'class_rank', 'grade_rank'])
             cursor.execute(f'UPDATE scores SET {", ".join(updates)} WHERE id = ?', params_list)
 
         conn.commit()
@@ -1333,15 +1355,17 @@ class DatabaseManager:
 
         updates = []
         params_list = []
+        used_columns = []
 
         for key in ['title_template', 'x_axis_template', 'y_axis_template', 'color_scheme']:
             if key in kwargs:
                 updates.append(f'{key} = ?')
                 params_list.append(kwargs[key])
+                used_columns.append(key)
 
         if updates:
+            _validate_columns('chart_configs', used_columns)
             params_list.append(config_id)
-            _validate_columns('chart_configs', ['title_template', 'x_axis_template', 'y_axis_template', 'color_scheme'])
             cursor.execute(f'UPDATE chart_configs SET {", ".join(updates)} WHERE id = ?', params_list)
 
         conn.commit()

@@ -242,7 +242,7 @@ class DataManagementScreen(QWidget):
                 self.exam_table.setCellWidget(row_idx, 5, delete_btn)
 
         except Exception as e:
-            self.logger.error(f"加载考试数据失败: {e}")
+            self.logger.error(f"加载考试数据失败: {type(e).__name__}")
             QMessageBox.critical(self, '错误', f'加载考试数据失败: {str(e)}')
 
     def _load_class_data(self):
@@ -298,7 +298,7 @@ class DataManagementScreen(QWidget):
                 self.class_table.setCellWidget(row_idx, 4, delete_btn)
 
         except Exception as e:
-            self.logger.error(f"加载班级数据失败: {e}")
+            self.logger.error(f"加载班级数据失败: {type(e).__name__}")
             QMessageBox.critical(self, '错误', f'加载班级数据失败: {str(e)}')
 
     def _load_student_data(self):
@@ -364,7 +364,7 @@ class DataManagementScreen(QWidget):
                 self.student_table.setCellWidget(row_idx, 3, delete_btn)
 
         except Exception as e:
-            self.logger.error(f"加载学生数据失败: {e}")
+            self.logger.error(f"加载学生数据失败: {type(e).__name__}")
             QMessageBox.critical(self, '错误', f'加载学生数据失败: {str(e)}')
 
     def _delete_exam(self, exam_id, exam_name):

@@ -142,7 +142,7 @@ class ImportWorker(QThread):
             self.finished_import.emit(True, '', imported_count)
 
         except Exception as e:
-            self.logger.error(f"导入失败: {e}")
+            self.logger.error(f"导入失败: {type(e).__name__}")
             self.finished_import.emit(False, str(e), 0)
 
 
@@ -502,7 +502,7 @@ class GenerationWorker(QThread):
                         self.log_message.emit("Ollama部署失败，将自动切换到离线模式...")
                         self.ai_module.use_online_mode = False
                 except Exception as e:
-                    self.logger.error(f"Ollama自动部署失败: {e}")
+                    self.logger.error(f"Ollama自动部署失败: {type(e).__name__}")
                     self.log_message.emit(f"Ollama部署出错: {str(e)}，切换到离线模式...")
                     self.ai_module.use_online_mode = False
 
@@ -670,7 +670,7 @@ class GenerationWorker(QThread):
             self.finished_generation.emit(True, f"成功生成 {len(self.generated_files)} 个文件")
 
         except Exception as e:
-            self.logger.error(f"生成过程出错: {e}")
+            self.logger.error(f"生成过程出错: {type(e).__name__}")
             self.finished_generation.emit(False, f"生成失败: {str(e)}")
 
     def stop(self):

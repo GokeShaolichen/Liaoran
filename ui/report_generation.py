@@ -420,7 +420,7 @@ class ReportGenerationScreen(QWidget):
                 return [s['name'] if isinstance(s, dict) else s[1] for s in students]
             return []
         except Exception as e:
-            self.logger.error(f'获取学生列表失败: {e}')
+            self.logger.error(f'获取学生列表失败: {type(e).__name__}')
             return []
 
     def _get_student_scores(self, student_name):
@@ -489,7 +489,7 @@ class ReportGenerationScreen(QWidget):
             self.logger.info(f'生成报告：{student_name} - {self._selected_format}')
             self._show_message_popup('生成成功', f'报告已生成\n保存位置：{filepath}', SUCCESS)
         except Exception as e:
-            self.logger.error(f'生成报告失败：{str(e)}')
+            self.logger.error(f'生成报告失败：{type(e).__name__}')
             self._show_message_popup('生成失败', str(e), ERROR)
 
     # ======================================================================
@@ -544,7 +544,7 @@ class ReportGenerationScreen(QWidget):
             self.logger.info(f'生成AI评价：{student_name}')
 
         except Exception as e:
-            self.logger.error(f'AI评价生成失败：{str(e)}')
+            self.logger.error(f'AI评价生成失败：{type(e).__name__}')
             self._show_message_popup('生成失败', str(e), ERROR)
         finally:
             self._ai_gen_btn.setEnabled(True)

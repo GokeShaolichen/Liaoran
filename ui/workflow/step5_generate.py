@@ -204,7 +204,7 @@ class Step5Mixin:
                         break
 
         except Exception as e:
-            self.logger.error(f"刷新班级列表失败: {e}")
+            self.logger.error(f"刷新班级列表失败: {type(e).__name__}")
 
     def _start_generation(self):
         # 最终确认use_ollama状态（直接从checkbox读取，避免任何中间状态覆盖）
@@ -366,6 +366,43 @@ class Step5Mixin:
         except Exception:
             pass
 
+    def _save_step5_snapshot(self):
+        """保存步骤5的用户选择快照（使用 itemData 保证刷新后仍可恢复）"""
+        self._step_snapshots['step5'] = {
+            'grade_data': self.grade_combo.currentData(),
+            'class_data': self.class_combo.currentData(),
+            'history_data': [c.currentData() for c in self.history_combos],
+        }
+
+    def _restore_step5_snapshot(self):
+        """恢复步骤5的用户选择快照"""
+        snap = self._step_snapshots.get('step5')
+        if not snap:
+            return
+        # 恢复年级
+        grade_data = snap.get('grade_data')
+        if grade_data is not None:
+            for i in range(self.grade_combo.count()):
+                if self.grade_combo.itemData(i) == grade_data:
+                    self.grade_combo.setCurrentIndex(i)
+                    break
+        # 恢复班级
+        class_data = snap.get('class_data')
+        if class_data is not None:
+            for i in range(self.class_combo.count()):
+                if self.class_combo.itemData(i) == class_data:
+                    self.class_combo.setCurrentIndex(i)
+                    break
+        # 恢复历史对比
+        history_data = snap.get('history_data', [])
+        for idx, combo in enumerate(self.history_combos):
+            data = history_data[idx] if idx < len(history_data) else None
+            if data is not None:
+                for i in range(combo.count()):
+                    if combo.itemData(i) == data:
+                        combo.setCurrentIndex(i)
+                        break
+
     def _auto_detect_role(self):
         """根据导入数据自动识别用户身份
         规则一：科目数量 -> 单科=任课老师/备课组长；多科=班主任/学生/家长/年级主任
@@ -420,7 +457,7 @@ class Step5Mixin:
                     return '年级主任'
 
         except Exception as e:
-            self.logger.error(f"自动识别角色失败: {e}")
+            self.logger.error(f"自动识别角色失败: {type(e).__name__}")
             return '教师'
 
     # =====================================================================

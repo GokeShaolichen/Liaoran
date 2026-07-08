@@ -317,6 +317,32 @@ class Step3Mixin:
             except ValueError:
                 self.abc_lines = config.DEFAULT_ABC_LINES.copy()
 
+    def _save_step3_snapshot(self):
+        """保存步骤3的用户输入快照"""
+        snapshot = {}
+        for subject, widgets in getattr(self, 'subject_config_rows', {}).items():
+            snapshot[subject] = {
+                'max': widgets['max'].text(),
+                'A': widgets['A'].text(),
+                'B': widgets['B'].text(),
+                'C': widgets['C'].text(),
+            }
+        self._step_snapshots['step3'] = snapshot
+
+    def _restore_step3_snapshot(self):
+        """恢复步骤3的用户输入快照"""
+        snap = self._step_snapshots.get('step3')
+        if not snap:
+            return
+        rows = getattr(self, 'subject_config_rows', {})
+        for subject, values in snap.items():
+            if subject in rows:
+                w = rows[subject]
+                w['max'].setText(values['max'])
+                w['A'].setText(values['A'])
+                w['B'].setText(values['B'])
+                w['C'].setText(values['C'])
+
     # =====================================================================
     # 步骤4 - AI模式选择
     # =====================================================================

@@ -136,6 +136,24 @@ class Step6Mixin:
         layout.addStretch()
         self.stack.addWidget(page)
 
+    def _save_step6_snapshot(self):
+        """保存步骤6的用户选择快照"""
+        self._step_snapshots['step6'] = {
+            'export_html': self.export_html_checkbox.isChecked(),
+            'export_txt': self.export_txt_checkbox.isChecked(),
+            'export_full': self.export_full_checkbox.isChecked(),
+            'compress': self.export_compress_checkbox.isChecked(),
+        }
+
+    def _restore_step6_snapshot(self):
+        """恢复步骤6的用户选择快照"""
+        snap = self._step_snapshots.get('step6')
+        if not snap:
+            return
+        self.export_html_checkbox.setChecked(snap.get('export_html', True))
+        self.export_txt_checkbox.setChecked(snap.get('export_txt', True))
+        self.export_full_checkbox.setChecked(snap.get('export_full', True))
+        self.export_compress_checkbox.setChecked(snap.get('compress', config.EXPORT_COMPRESS))
 
     def _export_files(self):
         if not self.generated_charts and not self.generated_reports:
@@ -307,5 +325,5 @@ class Step6Mixin:
         except Exception as e:
             self.export_progress.setValue(0)
             self.export_status_label.setText('导出失败')
-            self.logger.error(f"导出失败: {e}")
+            self.logger.error(f"导出失败: {type(e).__name__}")
             QMessageBox.critical(self, '导出失败', f'导出过程中出错:\n{str(e)}')

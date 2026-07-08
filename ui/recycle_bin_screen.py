@@ -226,7 +226,7 @@ class DeveloperDataCenterScreen(QWidget):
                 self.all_data_table.setItem(row_idx, 3, status_item)
 
         except Exception as e:
-            self.logger.error(f"加载全部数据失败: {e}")
+            self.logger.error(f"加载全部数据失败: {type(e).__name__}")
             QMessageBox.critical(self, '错误', f'加载全部数据失败: {str(e)}')
 
     def _load_deleted_tab(self):
@@ -294,7 +294,7 @@ class DeveloperDataCenterScreen(QWidget):
                 self.deleted_table.setCellWidget(row_idx, 4, delete_btn)
 
         except Exception as e:
-            self.logger.error(f"加载已删除数据失败: {e}")
+            self.logger.error(f"加载已删除数据失败: {type(e).__name__}")
             QMessageBox.critical(self, '错误', f'加载已删除数据失败: {str(e)}')
 
     def _restore(self, item):

@@ -460,7 +460,7 @@ class DataManagementScreen(QWidget):
                 dialog.accept()
             QMessageBox.information(self, '导入成功', f'成功导入 {len(df)} 条记录')
         except Exception as e:
-            self.logger.error(f'导入失败：{str(e)}')
+            self.logger.error(f'导入失败：{type(e).__name__}')
             QMessageBox.critical(self, '导入失败', str(e))
 
     # ======================================================================
@@ -817,7 +817,7 @@ class DataManagementScreen(QWidget):
                 f'已删除班级 {class_name} 及其学生数据\n数据已移至回收站'
             )
         except Exception as e:
-            self.logger.error(f'删除失败：{str(e)}')
+            self.logger.error(f'删除失败：{type(e).__name__}')
             QMessageBox.critical(self, '删除失败', str(e))
 
     # ======================================================================
@@ -966,5 +966,5 @@ class DataManagementScreen(QWidget):
             self.logger.info(f'恢复回收站数据：{restored_count}条记录')
             QMessageBox.information(self, '恢复成功', f'已恢复 {restored_count} 条记录')
         except Exception as e:
-            self.logger.error(f'恢复数据失败：{str(e)}')
+            self.logger.error(f'恢复数据失败：{type(e).__name__}')
             QMessageBox.critical(self, '恢复失败', str(e))

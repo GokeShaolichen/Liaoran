@@ -535,7 +535,7 @@ class ChartGenerationScreen(QWidget):
                 dialog.accept()
                 QMessageBox.information(self, '提示', f'图表 "{chart_name}" 生成结果为空，请检查数据')
         except Exception as e:
-            self.logger.error(f'生成图表失败：{chart_name} - {str(e)}')
+            self.logger.error(f'生成图表失败：{chart_name} - {type(e).__name__}')
             dialog.accept()
             QMessageBox.critical(self, '生成失败', f'{chart_name}\n错误：{str(e)}')
 

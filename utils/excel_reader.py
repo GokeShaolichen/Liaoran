@@ -8,9 +8,35 @@ Excel读取模块 - 处理Excel文件读取和表格识别
 """
 
 import os
+import unicodedata
 import pandas as pd
 
 import config
+
+
+def normalize_text(text):
+    """
+    规范化文本：处理全角字符、中文引号、全角括号等
+    
+    Args:
+        text: 输入文本
+        
+    Returns:
+        str: 规范化后的文本
+    """
+    if text is None:
+        return ''
+    text = str(text)
+    # 使用 NFKC 规范化全角字符
+    text = unicodedata.normalize('NFKC', text)
+    # 处理中文引号
+    text = text.replace('\u201c', '"').replace('\u201d', '"')
+    text = text.replace('\u2018', "'").replace('\u2019', "'")
+    # 处理全角括号
+    text = text.replace('（', '(').replace('）', ')')
+    # 处理全角空格
+    text = text.replace('\u3000', ' ')
+    return text.strip()
 
 
 class ExcelReader:
@@ -43,13 +69,33 @@ class ExcelReader:
         
         try:
             if sheet_name:
-                df = pd.read_excel(file_path, sheet_name=sheet_name)
+                df = pd.read_excel(file_path, sheet_name=sheet_name, engine='openpyxl')
             else:
-                df = pd.read_excel(file_path)
+                df = pd.read_excel(file_path, engine='openpyxl')
+            
+            # 对字符串列进行全角字符规范化
+            df = self._normalize_dataframe(df)
             
             return df, None
         except Exception as e:
             return None, f'读取文件失败：{str(e)}'
+    
+    def _normalize_dataframe(self, df):
+        """
+        对 DataFrame 中的字符串列进行全角字符规范化
+        
+        Args:
+            df: pandas DataFrame
+            
+        Returns:
+            DataFrame: 规范化后的数据
+        """
+        for col in df.columns:
+            if df[col].dtype == object:
+                df[col] = df[col].apply(lambda x: normalize_text(x) if pd.notna(x) else x)
+        # 同时规范化列名
+        df.columns = [normalize_text(str(c)) for c in df.columns]
+        return df
     
     def get_sheet_names(self, file_path):
         """
