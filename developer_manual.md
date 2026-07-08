@@ -1,4 +1,4 @@
-# 了然 v3.0.0 开发者文档
+# 了然 v3.1.0 开发者文档
 
 ---
 
@@ -22,9 +22,9 @@
 
 ### 开发者密码
 
-**当前密码**: `985211kaliloveskivybutkylinisnothappy3.1415926`
+**当前密码**: `4686`
 
-**bcrypt哈希值**: `$2b$12$sqNkdO8fLfZjslIPOxxgaeCyq2Q5BoYDtreM.QrL.ZjUHnc2PIzwe`
+**bcrypt哈希值**: `$2b$12$dnToXwgeU1TKQXQDoOhXMub25xxNElnJuedstKkShx4cKGMNsmv9O`
 
 **验证函数**:
 ```python
@@ -93,7 +93,7 @@ config.verify_developer_password(password)  # 返回 True/False
 
 ```python
 APP_NAME = "了然"
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 ```
 
 #### 路径配置
@@ -146,26 +146,96 @@ USER_ROLES = {
 }
 
 ROLE_PERMISSIONS = {
-    "STUDENT": ["VIEW_OWN_DATA", "GENERATE_REPORT", "GENERATE_CHART", "USE_AI"],
-    "PARENT": ["VIEW_OWN_DATA", "GENERATE_REPORT", "GENERATE_CHART", "USE_AI", "EXPORT_DATA"],
-    "TEACHER": ["VIEW_OWN_DATA", "VIEW_CLASS_DATA", "GENERATE_REPORT", "GENERATE_CHART",
-                "USE_AI", "IMPORT_DATA", "EXPORT_DATA", "DELETE_DATA", "MANAGE_EXAM"],
-    "CLASS_TEACHER": ["VIEW_OWN_DATA", "VIEW_CLASS_DATA", "VIEW_GRADE_DATA",
-                      "GENERATE_REPORT", "GENERATE_CHART", "USE_AI", "IMPORT_DATA",
-                      "EXPORT_DATA", "DELETE_DATA", "MANAGE_EXAM", "MANAGE_CLASS"],
-    "GRADE_LEADER_SB": ["VIEW_OWN_DATA", "VIEW_CLASS_DATA", "VIEW_GRADE_DATA",
-                        "GENERATE_REPORT", "GENERATE_CHART", "USE_AI", "IMPORT_DATA",
-                        "EXPORT_DATA", "DELETE_DATA", "MANAGE_EXAM", "MANAGE_CLASS"],
-    "GRADE_LEADER_NJ": ["VIEW_OWN_DATA", "VIEW_CLASS_DATA", "VIEW_GRADE_DATA",
-                        "VIEW_ALL_DATA", "GENERATE_REPORT", "GENERATE_CHART", "USE_AI",
-                        "IMPORT_DATA", "EXPORT_DATA", "DELETE_DATA", "MANAGE_EXAM",
-                        "MANAGE_CLASS", "MANAGE_SUBJECT", "MANAGE_STUDENT"],
-    "DEVELOPER": ["VIEW_OWN_DATA", "VIEW_CLASS_DATA", "VIEW_GRADE_DATA", "VIEW_ALL_DATA",
-                  "GENERATE_REPORT", "GENERATE_CHART", "USE_AI", "IMPORT_DATA",
-                  "EXPORT_DATA", "DELETE_DATA", "RESTORE_DATA", "VIEW_RECYCLE_BIN",
-                  "MANAGE_EXAM", "MANAGE_CLASS", "MANAGE_SUBJECT", "MANAGE_STUDENT",
-                  "MANAGE_SYSTEM", "VIEW_LOGS", "MODIFY_CONFIG", "DEVELOPER_TOOLS",
-                  "BYPASS_AGREEMENT"]
+    "STUDENT": [
+        "VIEW_OWN_DATA",
+        "GENERATE_REPORT",
+        "GENERATE_CHART",
+        "USE_AI",
+        "DELETE_DATA",
+        "RESTORE_DATA",
+        "VIEW_RECYCLE_BIN"
+    ],
+    "PARENT": [
+        "VIEW_OWN_DATA",
+        "GENERATE_REPORT",
+        "GENERATE_CHART",
+        "USE_AI",
+        "DELETE_DATA",
+        "RESTORE_DATA",
+        "VIEW_RECYCLE_BIN"
+    ],
+    "TEACHER": [
+        "VIEW_SUBJECT_DATA",
+        "EDIT_DATA",
+        "IMPORT_DATA",
+        "EXPORT_DATA",
+        "GENERATE_REPORT",
+        "GENERATE_CHART",
+        "USE_AI",
+        "DELETE_DATA",
+        "RESTORE_DATA",
+        "VIEW_RECYCLE_BIN",
+        "VIEW_LOGS"
+    ],
+    "CLASS_TEACHER": [
+        "VIEW_CLASS_DATA",
+        "EDIT_DATA",
+        "DELETE_DATA",
+        "RESTORE_DATA",
+        "IMPORT_DATA",
+        "EXPORT_DATA",
+        "GENERATE_REPORT",
+        "GENERATE_CHART",
+        "USE_AI",
+        "VIEW_RECYCLE_BIN",
+        "VIEW_LOGS",
+        "EXPORT_LOGS"
+    ],
+    "GRADE_LEADER_SB": [
+        "VIEW_ALL_CLASS_DATA",
+        "EDIT_DATA",
+        "DELETE_DATA",
+        "RESTORE_DATA",
+        "IMPORT_DATA",
+        "EXPORT_DATA",
+        "GENERATE_REPORT",
+        "GENERATE_CHART",
+        "USE_AI",
+        "VIEW_RECYCLE_BIN",
+        "VIEW_LOGS",
+        "EXPORT_LOGS"
+    ],
+    "GRADE_LEADER_NJ": [
+        "VIEW_GRADE_DATA",
+        "EDIT_DATA",
+        "DELETE_DATA",
+        "RESTORE_DATA",
+        "IMPORT_DATA",
+        "EXPORT_DATA",
+        "GENERATE_REPORT",
+        "GENERATE_CHART",
+        "USE_AI",
+        "VIEW_RECYCLE_BIN",
+        "VIEW_LOGS",
+        "EXPORT_LOGS"
+    ],
+    "DEVELOPER": [
+        "VIEW_ALL_DATA",
+        "VIEW_DELETED",
+        "EDIT_DATA",
+        "DELETE_DATA",
+        "RESTORE_DATA",
+        "IMPORT_DATA",
+        "EXPORT_ALL_DATA",
+        "GENERATE_REPORT",
+        "GENERATE_CHART",
+        "USE_AI",
+        "VIEW_RECYCLE_BIN",
+        "VIEW_LOGS",
+        "EXPORT_LOGS",
+        "EDIT_CONFIG",
+        "MANAGE_SYSTEM"
+    ]
 }
 ```
 
@@ -1501,7 +1571,7 @@ python test.py
 |------|------|------|
 | Python | 3.8+ | 开发语言 |
 | SQLite3 | 内置 | 数据库 |
-| Kivy | 2.3+ | GUI框架 |
+| PyQt6 | 6.0+ | GUI框架 |
 | pandas | 2.2+ | 数据处理 |
 | pyecharts | 2.0+ | 图表生成 |
 | requests | 2.31+ | HTTP请求 |

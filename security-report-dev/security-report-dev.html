@@ -117,7 +117,7 @@ footer {
 <div class="container">
 
 <header>
-  <h1>了然 v3.0.0 安全性审查报告</h1>
+  <h1>了然 v3.1.0 安全性审查报告</h1>
   <div class="subtitle">开发者版 - 技术安全分析</div>
   <div class="meta">审查日期: 2026-06-20 | 本项目由 Trae SOLO CN 辅助完成</div>
 </header>
@@ -158,10 +158,10 @@ _validate_columns('exams', ['name', 'date', 'grade'])  # 列名校验</code></pr
     <h4>严重 | config.py:56</h4>
     <p>密码明文硬编码在源码中，任何人获取源码即可登录开发者模式。</p>
     <pre><code># 修复前
-DEVELOPER_PASSWORD = '985211...'
+DEVELOPER_PASSWORD = '4686'
 
 # 修复后
-DEVELOPER_PASSWORD_HASH = '$2b$12$sqNkdO8fLfZjslIPOxxgaeCyq2Q5BoYDtreM.QrL.ZjUHnc2PIzwe'
+DEVELOPER_PASSWORD_HASH = '$2b$12$dnToXwgeU1TKQXQDoOhXMub25xxNElnJuedstKkShx4cKGMNsmv9O'
 
 def verify_developer_password(password: str) -> bool:
     import bcrypt
@@ -252,7 +252,7 @@ def _validate_columns(table_name, columns):
   <h3>密码哈希验证（已实施）</h3>
   <pre><code>import bcrypt
 
-DEVELOPER_PASSWORD_HASH = '$2b$12$sqNkdO8fLfZjslIPOxxgaeCyq2Q5BoYDtreM.QrL.ZjUHnc2PIzwe'
+DEVELOPER_PASSWORD_HASH = '$2b$12$dnToXwgeU1TKQXQDoOhXMub25xxNElnJuedstKkShx4cKGMNsmv9O'
 
 def verify_developer_password(password: str) -> bool:
     try:
@@ -293,7 +293,7 @@ def verify_developer_password(password: str) -> bool:
 
 <footer>
   <p>本项目由 Trae SOLO CN 辅助完成</p>
-  <p>了然 v3.0.0 | 安全性审查报告（开发者版）</p>
+  <p>了然 v3.1.0 | 安全性审查报告（开发者版）</p>
 </footer>
 
 </div>
