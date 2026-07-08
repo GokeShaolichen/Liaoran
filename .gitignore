@@ -14,8 +14,12 @@ __pycache__/
 
 # 构建产物
 build/
+dist/
 output/
 *.spec
+
+# 旧安装包
+beta/
 
 # 敏感配置
 remote_config.py
@@ -27,3 +31,10 @@ Thumbs.db
 # 日志
 logs/
 *.log
+
+# 测试缓存
+.pytest_cache/
+
+# 临时文件
+*.tmp
+*.bak

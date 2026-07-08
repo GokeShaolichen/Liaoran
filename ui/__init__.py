@@ -3,3 +3,6 @@
 # 本项目由 Trae SOLO CN 辅助完成
 
 # UI模块
+
+# 向后兼容：WorkflowScreen 已从 ui/workflow_screen.py 拆分到 ui/workflow/ 包
+from ui.workflow.workflow_screen import WorkflowScreen

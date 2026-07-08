@@ -16,6 +16,7 @@ import time
 from datetime import datetime
 from functools import wraps
 
+import bcrypt
 import config
 
 
@@ -109,7 +110,7 @@ class SecurityManager:
         """清理用户输入，防止注入攻击"""
         if isinstance(user_input, str):
             # 先处理多字符危险模式（在单字符替换之前）
-            multi_char_patterns = ['--', '/*', '*/', 'xp_', 'sp_', 'exec', 'execute']
+            multi_char_patterns = ['--', '/*', '*/', 'xp_', 'sp_', 'exec', 'execute', 'eval']
             for pattern in multi_char_patterns:
                 user_input = user_input.replace(pattern, '')
             # 再处理单字符
@@ -271,6 +272,30 @@ def require_permission(permission):
     return decorator
 
 
+def sanitize_input(user_input):
+    """清理用户输入，防止注入攻击（模块级函数）"""
+    if isinstance(user_input, str):
+        # 先处理多字符危险模式（在单字符替换之前）
+        multi_char_patterns = ['--', '/*', '*/', 'xp_', 'sp_', 'exec', 'execute', 'eval']
+        for pattern in multi_char_patterns:
+            user_input = user_input.replace(pattern, '')
+        # 再处理单字符
+        single_chars = ['<', '>', '"', "'", ';']
+        for char in single_chars:
+            user_input = user_input.replace(char, '')
+    return user_input
+
+
+def verify_developer(password):
+    """验证开发者密码（模块级函数）"""
+    if not password or not config.DEVELOPER_PASSWORD_HASH:
+        return False
+    try:
+        return bcrypt.checkpw(password.encode('utf-8'), config.DEVELOPER_PASSWORD_HASH.encode('utf-8'))
+    except Exception:
+        return False
+
+
 class DeveloperTools:
     """
     开发者工具 - 仅开发者可用
@@ -278,7 +303,7 @@ class DeveloperTools:
     
     def __init__(self):
         self.security = SecurityManager()
-        self._developer_hash = self.security.hash_password(config.DEVELOPER_PASSWORD)
+        self._developer_hash = config.DEVELOPER_PASSWORD_HASH
     
     def verify_developer(self, password):
         """验证开发者密码"""

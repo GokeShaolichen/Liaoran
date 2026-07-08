@@ -10,6 +10,7 @@
 
 import sys
 import os
+import json
 import traceback
 
 try:
@@ -88,24 +89,9 @@ def _init_and_run(app, splash):
             f"{getattr(config, 'APP_NAME', '了然')} v{getattr(config, 'VERSION', '1.0.0')}"
         )
 
-        # 关闭时停止Ollama后台进程并上传日志
-        def _on_main_window_close(event):
-            try:
-                from ai.ollama_manager import ollama_manager
-                if ollama_manager.is_running():
-                    ollama_manager.stop_ollama()
-            except Exception:
-                pass
-            # 先隐藏窗口，再上传日志
-            window.hide()
-            try:
-                from utils.log_uploader import LogUploader
-                uploader = LogUploader()
-                uploader.upload_logs()
-            except Exception:
-                pass
-            event.accept()
-        window.closeEvent = _on_main_window_close
+        # 窗口位置和大小记忆
+        window_settings_path = os.path.join(config.APP_DATA_PATH, 'window.json')
+
         # 屏幕自适应窗口大小（70%屏幕，更紧凑）
         screen = QApplication.primaryScreen()
         if screen is not None:
@@ -120,6 +106,48 @@ def _init_and_run(app, splash):
             )
         else:
             window.resize(960, 640)
+
+        # 恢复窗口位置和大小
+        try:
+            if os.path.exists(window_settings_path):
+                with open(window_settings_path, 'r', encoding='utf-8') as f:
+                    ws = json.load(f)
+                window.resize(ws.get('width', window.width()), ws.get('height', window.height()))
+                window.move(ws.get('x', window.x()), ws.get('y', window.y()))
+        except Exception:
+            pass
+
+        # 关闭时停止Ollama后台进程、上传日志并保存窗口位置
+        def _on_main_window_close(event):
+            try:
+                from ai.ollama_manager import ollama_manager
+                if ollama_manager.is_running():
+                    ollama_manager.stop_ollama()
+            except Exception:
+                pass
+            # 保存窗口位置和大小
+            try:
+                ws = {
+                    'width': window.width(),
+                    'height': window.height(),
+                    'x': window.x(),
+                    'y': window.y(),
+                }
+                os.makedirs(os.path.dirname(window_settings_path), exist_ok=True)
+                with open(window_settings_path, 'w', encoding='utf-8') as f:
+                    json.dump(ws, f)
+            except Exception:
+                pass
+            # 先隐藏窗口，再上传日志
+            window.hide()
+            try:
+                from utils.log_uploader import LogUploader
+                uploader = LogUploader()
+                uploader.upload_logs()
+            except Exception:
+                pass
+            event.accept()
+        window.closeEvent = _on_main_window_close
 
         # 数据库初始化
         try:
@@ -157,6 +185,7 @@ def _init_and_run(app, splash):
                                      QDialog, QVBoxLayout, QHBoxLayout,
                                      QPushButton, QLabel, QProgressBar)
         from PyQt6.QtCore import QThread, pyqtSignal
+        from PyQt6.QtGui import QShortcut, QKeySequence
 
         # 创建页面容器
         stacked = QStackedWidget()
@@ -179,6 +208,20 @@ def _init_and_run(app, splash):
 
         # 当前角色
         current_role = ['']
+
+        # 导航快捷键
+        QShortcut(QKeySequence("Ctrl+1"), window, activated=lambda: stacked.setCurrentIndex(0))
+        QShortcut(QKeySequence("Ctrl+2"), window, activated=lambda: stacked.setCurrentIndex(1))
+        QShortcut(QKeySequence("Ctrl+3"), window, activated=lambda: stacked.setCurrentIndex(2))
+        QShortcut(QKeySequence("Ctrl+Q"), window, activated=window.close)
+
+        # 窗口标题动态更新
+        def _update_title(index):
+            titles = ['主页', '工作流', '系统设置', '开发者工具', '数据中心', '数据管理']
+            title = titles[index] if index < len(titles) else ''
+            window.setWindowTitle(f"了然 v{config.VERSION} - {title}" if title else f"了然 v{config.VERSION}")
+
+        stacked.currentChanged.connect(_update_title)
 
         # F12 开发者入口
         def _on_f12_pressed(event):

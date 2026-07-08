@@ -811,7 +811,7 @@ class DeveloperToolsScreen(QWidget):
             '配置文件信息：',
             '',
             '开发者配置：',
-            f'  开发者密码：{"已设置" if hasattr(config, "DEVELOPER_PASSWORD") and config.DEVELOPER_PASSWORD else "未设置"}',
+            f'  开发者密码：{"已设置" if hasattr(config, "DEVELOPER_PASSWORD_HASH") and config.DEVELOPER_PASSWORD_HASH else "未设置"}',
             f'  压缩包密码：{"已设置" if config.EXPORT_PASSWORD else "未设置"}',
             '',
             '回收站配置：',

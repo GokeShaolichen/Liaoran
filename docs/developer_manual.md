@@ -1,4 +1,4 @@
-# 了然 v3.0.0 开发者文档
+# 了然 v3.1.0 开发者文档
 
 ---
 
@@ -93,7 +93,7 @@ config.verify_developer_password(password)  # 返回 True/False
 
 ```python
 APP_NAME = "了然"
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 ```
 
 #### 路径配置
@@ -1501,7 +1501,7 @@ python test.py
 |------|------|------|
 | Python | 3.8+ | 开发语言 |
 | SQLite3 | 内置 | 数据库 |
-| Kivy | 2.3+ | GUI框架 |
+| PyQt6 | 6.0+ | GUI框架 |
 | pandas | 2.2+ | 数据处理 |
 | pyecharts | 2.0+ | 图表生成 |
 | requests | 2.31+ | HTTP请求 |

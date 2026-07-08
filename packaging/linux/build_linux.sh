@@ -1,62 +1,73 @@
 #!/bin/bash
 echo "========================================"
-echo "了然 (Liaoran) - Linux 打包脚本"
+echo "了然 v3.1.0 - Linux 打包脚本"
 echo "========================================"
 echo ""
 
-# 检查 Python 是否安装
-if ! command -v python3 &> /dev/null; then
-    echo "[错误] 未找到 Python3，请先安装 Python 3.13+"
+# 获取脚本所在目录
+cd "$(dirname "$0")"
+cd "../.."
+
+# 检查虚拟环境
+if [ ! -d ".venv/bin/python" ]; then
+    echo "[错误] 虚拟环境不存在，请先创建 .venv"
     exit 1
 fi
 
-PYTHON_VERSION=$(python3 -c "import sys; print('.'.join(map(str, sys.version_info[:2])))")
-echo "[信息] Python 版本: $PYTHON_VERSION"
-echo ""
+# 获取项目根目录
+PROJECT_ROOT=$(pwd)
 
-# 检查虚拟环境是否存在
-if [ ! -d "../.venv" ]; then
-    echo "[信息] 创建虚拟环境..."
-    python3 -m venv ../.venv
-fi
+echo "[1/4] 清理旧构建..."
+rm -rf dist build *.spec
 
-echo "[信息] 激活虚拟环境..."
-source ../.venv/bin/activate
+echo "[2/4] 安装打包依赖..."
+.venv/bin/pip install pyinstaller --quiet
 
-echo "[信息] 安装依赖..."
-pip install -r ../requirements.txt
-pip install pyinstaller
-
-echo ""
-echo "[信息] 开始打包..."
-pyinstaller --onefile \
-    --windowed \
+echo "[3/4] 开始打包..."
+.venv/bin/pyinstaller \
     --name "liaoran" \
-    --add-data "../docs:docs" \
-    --add-data "../config.py:." \
-    --hidden-import=PyQt6 \
-    --hidden-import=PyQt6.QtCore \
-    --hidden-import=PyQt6.QtGui \
-    --hidden-import=PyQt6.QtWidgets \
-    --hidden-import=pyecharts \
-    --hidden-import=pandas \
-    --hidden-import=openpyxl \
-    --hidden-import=PIL \
-    --hidden-import=docx \
-    --hidden-import=cryptography \
-    --hidden-import=requests \
-    --hidden-import=psutil \
-    ../gui.py
+    --noconfirm \
+    --clean \
+    --windowed \
+    --icon "assets/icon.ico" \
+    --add-data "config.py:." \
+    --add-data "ui:ui" \
+    --add-data "data:data" \
+    --add-data "charts:charts" \
+    --add-data "ai:ai" \
+    --add-data "utils:utils" \
+    --add-data "dev_toolkit:dev_toolkit" \
+    --add-data "docs:docs" \
+    --add-data "assets:assets" \
+    --add-data "liaoran-analysis:liaoran-analysis" \
+    --add-data "packaging:packaging" \
+    --hidden-import "PyQt6.QtSvg" \
+    --hidden-import "PyQt6.QtCore" \
+    --hidden-import "PyQt6.QtGui" \
+    --hidden-import "PyQt6.QtWidgets" \
+    --hidden-import "dulwich" \
+    --hidden-import "dulwich.porcelain" \
+    --hidden-import "dulwich.repo" \
+    --hidden-import "bcrypt" \
+    --hidden-import "numpy" \
+    --hidden-import "PIL" \
+    --hidden-import "PIL.Image" \
+    --hidden-import "openpyxl" \
+    --hidden-import "lxml" \
+    --hidden-import "docx" \
+    --hidden-import "jinja2" \
+    --hidden-import "cryptography" \
+    --hidden-import "cryptography.fernet" \
+    --hidden-import "matplotlib" \
+    --hidden-import "matplotlib.backends.backend_qtagg" \
+    --hidden-import "matplotlib.pyplot" \
+    main.py
 
-if [ $? -eq 0 ]; then
-    echo ""
-    echo "========================================"
-    echo "[成功] 打包完成！"
-    echo "可执行文件位于: dist/liaoran"
-    echo "========================================"
-else
-    echo ""
-    echo "[错误] 打包失败，请检查错误信息"
+if [ $? -ne 0 ]; then
+    echo "[错误] 打包失败"
+    exit 1
 fi
 
+echo "[4/4] 打包完成！"
+echo "输出目录: dist/liaoran/"
 echo ""

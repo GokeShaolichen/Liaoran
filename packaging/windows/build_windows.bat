@@ -1,66 +1,79 @@
 @echo off
 chcp 65001 >nul
-echo ========================================
-echo 了然 (Liaoran) - Windows 打包脚本
-echo ========================================
+setlocal enabledelayedexpansion
+
+echo ==========================================
+echo  了然 v3.1.0 - Windows 打包脚本
+echo ==========================================
 echo.
 
-REM 检查 Python 是否安装
-python --version >nul 2>&1
-if errorlevel 1 (
-    echo [错误] 未找到 Python，请先安装 Python 3.13+
+:: 获取脚本所在目录
+cd /d "%~dp0"
+cd /d "\..\.."
+
+:: 检查虚拟环境
+if not exist ".venv\Scripts\python.exe" (
+    echo [错误] 虚拟环境不存在，请先创建 .venv
     exit /b 1
 )
 
-echo [信息] Python 版本:
-python --version
-echo.
+:: 获取项目根目录
+set PROJECT_ROOT=%CD%
 
-REM 检查虚拟环境是否存在
-if not exist "..\.venv" (
-    echo [信息] 创建虚拟环境...
-    python -m venv ..\.venv
-)
+echo [1/4] 清理旧构建...
+if exist "dist" rmdir /s /q "dist"
+if exist "build" rmdir /s /q "build"
+if exist "*.spec" del /q "*.spec"
 
-echo [信息] 激活虚拟环境...
-call ..\.venv\Scripts\activate.bat
+echo [2/4] 安装打包依赖...
+.venv\Scripts\pip.exe install pyinstaller --quiet
 
-echo [信息] 安装依赖...
-pip install -r ..\requirements.txt
-pip install pyinstaller
-
-echo.
-echo [信息] 开始打包...
-pyinstaller --onefile ^
+echo [3/4] 开始打包...
+.venv\Scripts\pyinstaller.exe ^
+    --name "Liaoran" ^
+    --noconfirm ^
+    --clean ^
     --windowed ^
-    --name "了然" ^
-    --add-data "..\docs;docs" ^
-    --add-data "..\config.py;." ^
-    --add-data "..\utils;font_helpers.py" ^
-    --hidden-import=PyQt6 ^
-    --hidden-import=PyQt6.QtCore ^
-    --hidden-import=PyQt6.QtGui ^
-    --hidden-import=PyQt6.QtWidgets ^
-    --hidden-import=pyecharts ^
-    --hidden-import=pandas ^
-    --hidden-import=openpyxl ^
-    --hidden-import=PIL ^
-    --hidden-import=docx ^
-    --hidden-import=cryptography ^
-    --hidden-import=requests ^
-    --hidden-import=psutil ^
-    ..\gui.py
+    --icon "assets\icon.ico" ^
+    --add-data "config.py;." ^
+    --add-data "ui;ui" ^
+    --add-data "data;data" ^
+    --add-data "charts;charts" ^
+    --add-data "ai;ai" ^
+    --add-data "utils;utils" ^
+    --add-data "dev_toolkit;dev_toolkit" ^
+    --add-data "docs;docs" ^
+    --add-data "assets;assets" ^
+    --add-data "liaoran-analysis;liaoran-analysis" ^
+    --add-data "packaging;packaging" ^
+    --hidden-import "PyQt6.QtSvg" ^
+    --hidden-import "PyQt6.QtCore" ^
+    --hidden-import "PyQt6.QtGui" ^
+    --hidden-import "PyQt6.QtWidgets" ^
+    --hidden-import "dulwich" ^
+    --hidden-import "dulwich.porcelain" ^
+    --hidden-import "dulwich.repo" ^
+    --hidden-import "bcrypt" ^
+    --hidden-import "numpy" ^
+    --hidden-import "PIL" ^
+    --hidden-import "PIL.Image" ^
+    --hidden-import "openpyxl" ^
+    --hidden-import "lxml" ^
+    --hidden-import "docx" ^
+    --hidden-import "jinja2" ^
+    --hidden-import "cryptography" ^
+    --hidden-import "cryptography.fernet" ^
+    --hidden-import "matplotlib" ^
+    --hidden-import "matplotlib.backends.backend_qtagg" ^
+    --hidden-import "matplotlib.pyplot" ^
+    main.py
 
-if %errorlevel% == 0 (
-    echo.
-    echo ========================================
-    echo [成功] 打包完成！
-    echo 可执行文件位于: dist\了然.exe
-    echo ========================================
-) else (
-    echo.
-    echo [错误] 打包失败，请检查错误信息
+if errorlevel 1 (
+    echo [错误] 打包失败
+    exit /b 1
 )
 
+echo [4/4] 打包完成！
+echo 输出目录: dist\Liaoran\
 echo.
 pause

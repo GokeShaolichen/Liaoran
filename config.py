@@ -4,7 +4,7 @@
 
 # -*- coding: utf-8 -*-
 """
-了然 - 配置文件 v3.0.0
+了然 - 配置文件 v3.1.0
 包含所有常量定义，类似于C语言的头文件
 支持打包环境
 容错增强
@@ -12,6 +12,7 @@
 
 import os
 import sys
+import bcrypt
 
 # ==============================================================================
 # 路径处理 - 支持打包和开发环境
@@ -57,18 +58,23 @@ except Exception:
 # ==============================================================================
 # 开发者相关配置（安全常量）
 # ==============================================================================
-DEVELOPER_PASSWORD = '4686'
+DEVELOPER_PASSWORD_HASH = '$2b$12$sqNkdO8fLfZjslIPOxxgaeCyq2Q5BoYDtreM.QrL.ZjUHnc2PIzwe'
 
 def verify_developer_password(password: str) -> bool:
-    """验证开发者密码"""
-    return password == DEVELOPER_PASSWORD
+    """验证开发者密码（bcrypt哈希验证）"""
+    if not password or not DEVELOPER_PASSWORD_HASH:
+        return False
+    try:
+        return bcrypt.checkpw(password.encode('utf-8'), DEVELOPER_PASSWORD_HASH.encode('utf-8'))
+    except Exception:
+        return False
 
 # ==============================================================================
 # 激活验证配置
 # ==============================================================================
 ACTIVATION_ENABLED = True
 ACTIVATION_CODE_LENGTH = 5
-UNIVERSAL_ACTIVATION_CODE = 'AAAAA'  # 临时通用激活补丁（测试用）
+UNIVERSAL_ACTIVATION_CODE = os.environ.get('LIAORAN_UNIVERSAL_CODE', '')  # 从环境变量读取，空字符串表示禁用
 ACTIVATION_BRANCH = 'activation'  # GitCode 仓库中存放激活码的分支
 
 # 试用激活码配置
@@ -977,7 +983,7 @@ FEEDBACK_EMAIL = 'mashangxiangfeng@qq.com'
 # ==============================================================================
 # 版本信息
 # ==============================================================================
-VERSION = '3.0.0'
+VERSION = '3.1.0'
 APP_NAME = '了然'
 APP_NAME_EN = 'Liaoran'
 
@@ -1072,7 +1078,7 @@ DEVELOPER_EDITABLE_CONSTANTS = {
 # 安全常量（禁止修改）
 # ==============================================================================
 PROTECTED_CONSTANTS = [
-    'DEVELOPER_PASSWORD',
+    'DEVELOPER_PASSWORD_HASH',
     'DATABASE_PATH',
     'APP_DATA_PATH',
     'BASE_PATH',

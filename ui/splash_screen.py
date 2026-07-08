@@ -92,7 +92,7 @@ class SplashScreen(QWidget):
         layout.addWidget(app_name)
 
         # 副标题
-        subtitle = QLabel('成绩分析系统 v3.0.0')
+        subtitle = QLabel('成绩分析系统 v3.1.0')
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
         subtitle.setStyleSheet(f'color: {ACCENT}; font-size: 16px;')
         layout.addWidget(subtitle)
@@ -243,7 +243,7 @@ class SplashScreen(QWidget):
         docs_dir = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'docs'
         )
-        user_license_path = os.path.join(docs_dir, 'user_license.md')
+        user_license_path = os.path.join(docs_dir, 'LICENSE.rtf')
         if os.path.exists(user_license_path):
             QDesktopServices.openUrl(QUrl.fromLocalFile(user_license_path))
 

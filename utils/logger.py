@@ -90,13 +90,42 @@ class Logger:
         """异常信息（包含堆栈跟踪）"""
         self.logger.exception(message)
 
+    def _sanitize_log_data(self, data):
+        """脱敏日志数据：隐藏学生姓名和成绩"""
+        if not isinstance(data, dict):
+            return data
+        result = dict(data)
+        # 脱敏学生姓名（保留首字）
+        if 'student_name' in result:
+            name = str(result['student_name'])
+            result['student_name'] = name[0] + '*' * (len(name) - 1) if len(name) > 1 else '*'
+        if 'name' in result:
+            name = str(result['name'])
+            if len(name) >= 2 and any(c in name for c in '成绩学生考试'):
+                pass  # 不是人名就不脱敏
+            else:
+                result['name'] = name[0] + '*' * (len(name) - 1) if len(name) > 1 else '*'
+        # 脱敏成绩（保留区间）
+        if 'score' in result and isinstance(result['score'], (int, float)):
+            score = result['score']
+            if score >= 90:
+                result['score'] = '90-100'
+            elif score >= 80:
+                result['score'] = '80-89'
+            elif score >= 60:
+                result['score'] = '60-79'
+            else:
+                result['score'] = '0-59'
+        return result
+
     def log_user_action(self, user_role, action, details=None):
         """记录用户操作"""
+        safe_details = self._sanitize_log_data(details) if details else {}
         log_entry = {
             'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
             'user_role': user_role,
             'action': action,
-            'details': details or {}
+            'details': safe_details
         }
         self.info(f"[用户操作] {json.dumps(log_entry, ensure_ascii=False)}")
 
