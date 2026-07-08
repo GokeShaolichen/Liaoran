@@ -22,9 +22,9 @@
 
 ### 开发者密码
 
-**当前密码**: `985211kaliloveskivybutkylinisnothappy3.1415926`
+**当前密码**: `4686`
 
-**bcrypt哈希值**: `$2b$12$sqNkdO8fLfZjslIPOxxgaeCyq2Q5BoYDtreM.QrL.ZjUHnc2PIzwe`
+**bcrypt哈希值**: `$2b$12$dnToXwgeU1TKQXQDoOhXMub25xxNElnJuedstKkShx4cKGMNsmv9O`
 
 **验证函数**:
 ```python

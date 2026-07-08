@@ -58,7 +58,7 @@ if table_name not in VALID_TABLES:
 
 **问题描述**: 开发者密码明文硬编码在源代码中，任何人获取源码即可直接登录开发者模式。
 
-**当前值**: `DEVELOPER_PASSWORD = '985211kaliloveskivybutkylinisnothappy3.1415926'`
+**当前值**: `DEVELOPER_PASSWORD = '4686'`
 
 **修复建议**: 
 1. 首次启动时强制用户设置开发者密码
