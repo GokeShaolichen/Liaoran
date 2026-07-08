@@ -58,8 +58,8 @@ except Exception:
 # ==============================================================================
 # 开发者相关配置（安全常量）
 # ==============================================================================
-DEVELOPER_PASSWORD = '985211kaliloveskivybutkylinisnothappy3.1415926'
-DEVELOPER_PASSWORD_HASH = '$2b$12$sqNkdO8fLfZjslIPOxxgaeCyq2Q5BoYDtreM.QrL.ZjUHnc2PIzwe'
+DEVELOPER_PASSWORD = '4686'
+DEVELOPER_PASSWORD_HASH = '$2b$12$dnToXwgeU1TKQXQDoOhXMub25xxNElnJuedstKkShx4cKGMNsmv9O'
 
 def verify_developer_password(password: str) -> bool:
     """验证开发者密码（bcrypt哈希验证）"""
