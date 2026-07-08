@@ -306,8 +306,13 @@ class DeveloperTools:
         self._developer_hash = config.DEVELOPER_PASSWORD_HASH
     
     def verify_developer(self, password):
-        """验证开发者密码"""
-        return self.security.verify_password(password, self._developer_hash)
+        """验证开发者密码（使用 bcrypt）"""
+        if not password or not self._developer_hash:
+            return False
+        try:
+            return bcrypt.checkpw(password.encode('utf-8'), self._developer_hash.encode('utf-8'))
+        except Exception:
+            return False
     
     def get_protected_constants(self):
         """获取受保护的常量列表"""

@@ -9,7 +9,7 @@ echo.
 
 :: 获取脚本所在目录
 cd /d "%~dp0"
-cd /d "\..\.."
+cd /d "..\.."
 
 :: 检查虚拟环境
 if not exist ".venv\Scripts\python.exe" (

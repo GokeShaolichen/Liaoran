@@ -34,7 +34,6 @@ from utils.font_helpers import (
     SPACING_SM, SPACING_MD, SPACING_LG, SPACING_XL, RADIUS_SM, RADIUS_LG
 )
 
-import os
 import shutil
 from datetime import datetime
 import zipfile

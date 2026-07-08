@@ -37,6 +37,7 @@ from utils.font_helpers import (
 from PyQt6.QtCore import QThread
 from ai.ai_module import SmartAIModule
 from ai.ollama_manager import ollama_manager
+from ui.workflow.shared import _OllamaDeployWorker
 
 
 class Step4Mixin:

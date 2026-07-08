@@ -101,10 +101,14 @@ class Logger:
             result['student_name'] = name[0] + '*' * (len(name) - 1) if len(name) > 1 else '*'
         if 'name' in result:
             name = str(result['name'])
-            if len(name) >= 2 and any(c in name for c in '成绩学生考试'):
+            # 仅对可能的人名进行脱敏，保留常见非人名字段
+            non_person_names = {'成绩', '学生', '考试', '班级', '年级', '科目', '学校'}
+            if name in non_person_names:
                 pass  # 不是人名就不脱敏
+            elif len(name) > 1:
+                result['name'] = name[0] + '*' * (len(name) - 1)
             else:
-                result['name'] = name[0] + '*' * (len(name) - 1) if len(name) > 1 else '*'
+                result['name'] = '*'
         # 脱敏成绩（保留区间）
         if 'score' in result and isinstance(result['score'], (int, float)):
             score = result['score']

@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 cd "../.."
 
 # 检查虚拟环境
-if [ ! -d ".venv/bin/python" ]; then
+if [ ! -f ".venv/bin/python" ] && [ ! -f ".venv/bin/python3" ]; then
     echo "[错误] 虚拟环境不存在，请先创建 .venv"
     exit 1
 fi

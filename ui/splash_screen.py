@@ -92,7 +92,7 @@ class SplashScreen(QWidget):
         layout.addWidget(app_name)
 
         # 副标题
-        subtitle = QLabel('成绩分析系统 v3.1.0')
+        subtitle = QLabel(f'成绩分析系统 v{config.VERSION}')
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
         subtitle.setStyleSheet(f'color: {ACCENT}; font-size: 16px;')
         layout.addWidget(subtitle)
