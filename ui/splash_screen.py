@@ -72,14 +72,14 @@ class SplashScreen(QWidget):
         layout.setContentsMargins(SPACING_LG * 2, SPACING_LG * 2, SPACING_LG * 2, SPACING_LG * 2)
         layout.setSpacing(SPACING_LG)
 
-        # 图标
+        # 图标（优先使用高清版本）
         icon_label = QLabel()
-        icon_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            'assets', 'icon.ico'
-        )
+        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        icon_hd_path = os.path.join(base_dir, 'assets', 'icon_splash.jpg')
+        icon_ico_path = os.path.join(base_dir, 'assets', 'icon.ico')
+        icon_path = icon_hd_path if os.path.exists(icon_hd_path) else icon_ico_path
         if os.path.exists(icon_path):
-            pixmap = QPixmap(icon_path).scaled(80, 80, Qt.AspectRatioMode.KeepAspectRatio,
+            pixmap = QPixmap(icon_path).scaled(120, 120, Qt.AspectRatioMode.KeepAspectRatio,
                                                 Qt.TransformationMode.SmoothTransformation)
             icon_label.setPixmap(pixmap)
         icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)

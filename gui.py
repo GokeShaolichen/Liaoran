@@ -119,12 +119,18 @@ def _init_and_run(app, splash):
 
         # 关闭时停止Ollama后台进程、上传日志并保存窗口位置
         def _on_main_window_close(event):
+            # 立即隐藏窗口
+            window.hide()
+            QApplication.processEvents()  # 强制处理事件队列，确保窗口立刻消失
+
+            # 停止 Ollama
             try:
                 from ai.ollama_manager import ollama_manager
                 if ollama_manager.is_running():
                     ollama_manager.stop_ollama()
             except Exception:
                 pass
+
             # 保存窗口位置和大小
             try:
                 ws = {
@@ -138,14 +144,15 @@ def _init_and_run(app, splash):
                     json.dump(ws, f)
             except Exception:
                 pass
-            # 先隐藏窗口，再上传日志
-            window.hide()
+
+            # 上传日志
             try:
                 from utils.log_uploader import LogUploader
                 uploader = LogUploader()
                 uploader.upload_logs()
             except Exception:
                 pass
+
             event.accept()
         window.closeEvent = _on_main_window_close
 
@@ -279,6 +286,20 @@ def _init_and_run(app, splash):
                 from utils.activation import is_activated, check_trial_expired, deactivate
 
                 if is_activated():
+                    # 检查试用码是否已被升级为正式码
+                    try:
+                        from utils.activation import check_and_apply_conversion
+                        converted, formal_code = check_and_apply_conversion()
+                        if converted:
+                            QMessageBox.information(
+                                window, '升级成功',
+                                f'您的试用版已升级为正式版！\n正式激活码：{formal_code}\n'
+                                f'感谢您使用了然成绩分析系统！'
+                            )
+                            return True
+                    except Exception:
+                        pass
+
                     # 检查试用码过期
                     expired, msg = check_trial_expired()
                     if expired:

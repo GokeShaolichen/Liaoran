@@ -459,3 +459,157 @@ def check_trial_expired() -> tuple:
         return False, ''
     except Exception:
         return False, ''
+
+
+# --- 试用转正式 ---
+
+def convert_trial_to_formal(trial_code: str, formal_code: str) -> tuple:
+    """
+    开发者操作：将试用码升级为正式码。
+    在远程 activation 分支中：
+    1. 更新试用码 JSON：添加 converted_to=formal_code, converted_at=now
+    2. 更新正式码 JSON：标记 used=True, device_fingerprint=试用码的device_fingerprint, device_name=试用码的device_name
+    Returns: (success, message)
+    """
+    import subprocess
+    import tempfile
+    import shutil
+
+    tmp_dir = None
+    try:
+        tmp_dir = tempfile.mkdtemp(prefix='liaoran_act_convert_')
+
+        # 浅克隆 activation 分支
+        result = subprocess.run(
+            ['git', 'clone', '--depth=1', '--branch=activation',
+             '--single-branch', REMOTE_URL_WITH_TOKEN, tmp_dir],
+            capture_output=True, text=True, timeout=15,
+        )
+        if result.returncode != 0:
+            return False, f'克隆远程仓库失败: {result.stderr}'
+
+        codes_dir = os.path.join(tmp_dir, 'dev_toolkit', 'codes')
+
+        # 1. 读取试用码 JSON，获取 device_fingerprint 和 device_name
+        trial_filepath = os.path.join(codes_dir, f'{trial_code}.json')
+        if not os.path.exists(trial_filepath):
+            return False, f'远程不存在试用码文件: {trial_code}.json'
+        with open(trial_filepath, 'r', encoding='utf-8') as f:
+            trial_data = json.load(f)
+
+        device_fingerprint = trial_data.get('device_fingerprint', '')
+        device_name = trial_data.get('device_name', '')
+
+        # 2. 检查正式码是否存在且未被使用
+        formal_filepath = os.path.join(codes_dir, f'{formal_code}.json')
+        if not os.path.exists(formal_filepath):
+            return False, f'远程不存在正式激活码文件: {formal_code}.json'
+        with open(formal_filepath, 'r', encoding='utf-8') as f:
+            formal_data = json.load(f)
+
+        if not formal_data.get('active', True):
+            return False, f'正式码 {formal_code} 已被停用'
+        if formal_data.get('used', False):
+            return False, f'正式码 {formal_code} 已被使用'
+
+        now = datetime.now().isoformat()
+
+        # 3. 更新试用码 JSON：converted_to, converted_at
+        trial_data['converted_to'] = formal_code
+        trial_data['converted_at'] = now
+        with open(trial_filepath, 'w', encoding='utf-8') as f:
+            json.dump(trial_data, f, ensure_ascii=False, indent=2)
+
+        # 4. 更新正式码 JSON：used, used_at, device_fingerprint, device_name
+        formal_data['used'] = True
+        formal_data['used_at'] = now
+        formal_data['device_fingerprint'] = device_fingerprint
+        formal_data['device_name'] = device_name
+        formal_data['activated_at'] = now
+        with open(formal_filepath, 'w', encoding='utf-8') as f:
+            json.dump(formal_data, f, ensure_ascii=False, indent=2)
+
+        # 5. git add → commit → push
+        subprocess.run(['git', 'add', '.'], cwd=tmp_dir,
+                       capture_output=True, check=True, timeout=5)
+        # 检查是否有变更需要提交，避免无变更时 commit 报错
+        status = subprocess.run(['git', 'status', '--porcelain'], cwd=tmp_dir,
+                                capture_output=True, text=True, timeout=5)
+        if status.stdout.strip():
+            subprocess.run(
+                ['git', 'commit', '-m',
+                 f'[auto] 试用码 {trial_code} 升级为正式码 {formal_code}'],
+                cwd=tmp_dir, capture_output=True, check=True, timeout=5,
+                env={**os.environ, 'GIT_AUTHOR_NAME': 'Liaoran Bot',
+                     'GIT_AUTHOR_EMAIL': 'bot@liaoran.com',
+                     'GIT_COMMITTER_NAME': 'Liaoran Bot',
+                     'GIT_COMMITTER_EMAIL': 'bot@liaoran.com'}
+            )
+        subprocess.run(['git', 'push'], cwd=tmp_dir,
+                       capture_output=True, check=True, timeout=15)
+
+        logger.info(f"[激活] 试用码 {trial_code} 已升级为正式码 {formal_code}")
+        return True, f'试用码 {trial_code} 已升级为正式码 {formal_code}'
+
+    except subprocess.CalledProcessError as e:
+        err = ''
+        try:
+            if isinstance(e.stderr, bytes):
+                err = e.stderr.decode('utf-8', errors='ignore')
+            else:
+                err = e.stderr or ''
+        except Exception:
+            pass
+        logger.warning(f"[激活] 转正式提交/推送失败: {err}")
+        return False, f'提交或推送失败: {err}'
+    except Exception as e:
+        logger.error(f"[激活] 转正式操作失败: {type(e).__name__}: {e}")
+        return False, f'转正式操作失败: {type(e).__name__}: {e}'
+    finally:
+        if tmp_dir:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def check_and_apply_conversion() -> tuple:
+    """
+    检查当前试用码是否已被开发者升级为正式码。
+    如果是，更新本地激活文件为正式版，返回 (True, formal_code)。
+    否则返回 (False, None)。
+    """
+    try:
+        info = _get_local_activation_info()
+        # 不是试用类型，直接返回
+        if not info or info.get('type') != 'trial':
+            return False, None
+
+        trial_code = info.get('code', '')
+        if not trial_code or not is_trial_code(trial_code):
+            return False, None
+
+        # 远程获取试用码 JSON
+        trial_data = _fetch_code_from_remote(trial_code)
+        if trial_data is None:
+            return False, None
+
+        # 检查是否有 converted_to 字段
+        formal_code = trial_data.get('converted_to')
+        if not formal_code:
+            return False, None
+
+        # 读取正式码的远程信息（获取 device_fingerprint）
+        formal_data = _fetch_code_from_remote(formal_code)
+        if formal_data is None:
+            logger.warning(f"[激活] 试用码已升级但无法读取正式码 {formal_code} 信息")
+            return False, None
+
+        fingerprint = formal_data.get('device_fingerprint') or info.get('device_fingerprint', '')
+        description = formal_data.get('description', '')
+
+        # 调用 _do_activate() 用正式码重新激活本地
+        _do_activate(formal_code, description, fingerprint, True, 'regular')
+
+        logger.info(f"[激活] 试用码 {trial_code} 已自动升级为正式码 {formal_code}")
+        return True, formal_code
+    except Exception as e:
+        logger.error(f"[激活] 检查试用转正式失败: {type(e).__name__}")
+        return False, None

@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QLineEdit, QTableWidget, QTableWidgetItem,
     QHeaderView, QMessageBox, QDialog, QSpinBox, QTextEdit,
-    QAbstractItemView, QFileDialog, QComboBox, QFrame
+    QAbstractItemView, QFileDialog, QComboBox, QFrame, QInputDialog
 )
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer
 from PyQt6.QtGui import QFont, QColor, QIcon
@@ -504,6 +504,12 @@ class DevToolkitWindow(QMainWindow):
         )
         self._btn_deactivate_trial.clicked.connect(self._on_deactivate_trial)
         bottom_layout.addWidget(self._btn_deactivate_trial)
+
+        self._btn_convert = create_chinese_button(
+            "转正式", bg_color="#4CAF50", font_size=13, height=36
+        )
+        self._btn_convert.clicked.connect(self._convert_to_formal)
+        bottom_layout.addWidget(self._btn_convert)
 
         self._btn_delete = create_chinese_button(
             "删除激活码", bg_color=ERROR, font_size=13, height=38
@@ -1044,6 +1050,52 @@ class DevToolkitWindow(QMainWindow):
                     QMessageBox.warning(self, "失败", "停用失败")
             except Exception as e:
                 QMessageBox.critical(self, "错误", f"停用失败: {e}")
+
+    def _convert_to_formal(self):
+        """将选中的试用码转为正式激活码"""
+        row = self._table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "提示", "请先选择一个试用激活码")
+            return
+
+        code = self._table.item(row, 0).text()
+        if not code.startswith('#'):
+            QMessageBox.information(self, "提示", "仅试用激活码支持转正式操作")
+            return
+
+        # 输入正式激活码
+        formal_code, ok = QInputDialog.getText(
+            self, '转正式激活',
+            f'请输入要分配给试用码 {code} 的正式激活码：',
+            text=''
+        )
+        if not ok or not formal_code:
+            return
+
+        formal_code = formal_code.strip().upper()
+        if len(formal_code) != 5:
+            QMessageBox.warning(self, '格式错误', '正式激活码应为5位')
+            return
+
+        reply = QMessageBox.question(
+            self, '确认转正式',
+            f'确定要将试用码 {code} 升级为正式码 {formal_code} 吗？\n'
+            f'该设备的用户下次启动时将自动升级为正式版。',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        try:
+            from utils.activation import convert_trial_to_formal
+            success, msg = convert_trial_to_formal(code, formal_code)
+            if success:
+                self._refresh_table(filter_type=self._filter_type)
+                QMessageBox.information(self, "转正式成功", f'试用码 {code} 已升级为正式码 {formal_code}')
+            else:
+                QMessageBox.critical(self, "转正式失败", msg)
+        except Exception as e:
+            QMessageBox.critical(self, "错误", f"转正式操作失败: {type(e).__name__}")
 
 
 # ============================================================
