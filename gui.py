@@ -656,6 +656,17 @@ def _init_and_run(app, splash):
                     config.OLLAMA_ENABLED = False
             except Exception:
                 pass
+
+            # 新手引导（首次运行时弹出）
+            try:
+                from ui.first_run_guide import is_first_run, FirstRunGuideDialog, mark_guide_shown
+                if is_first_run():
+                    guide = FirstRunGuideDialog(parent=window)
+                    guide.exec()
+                    mark_guide_shown()
+            except Exception:
+                pass
+
             window.show()
             window.raise_()
             window.activateWindow()

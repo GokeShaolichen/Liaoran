@@ -85,7 +85,9 @@ class Step4Mixin:
         mode_layout.setSpacing(SPACING_MD)
 
         self.use_ollama_checkbox = QCheckBox('使用 Ollama 驱动AI评价')
-        self.use_ollama_checkbox.setChecked(True)
+        # 默认关闭 AI 模式：AI 评价依赖本地 Ollama 服务，
+        # 避免首次打开工作流时因未安装/未启动 Ollama 而产生报错或等待。
+        self.use_ollama_checkbox.setChecked(False)
         self.use_ollama_checkbox.stateChanged.connect(self._on_ollama_checkbox_changed)
         mode_layout.addWidget(self.use_ollama_checkbox)
 
