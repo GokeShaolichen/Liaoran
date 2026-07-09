@@ -294,32 +294,48 @@ def _init_and_run(app, splash):
             if is_developer_mode[0]:
                 return True
             try:
-                from utils.activation import is_activated, check_trial_expired, deactivate
+                from utils.activation import verify_activation, deactivate, is_activated
 
+                # 先验证已有激活状态
                 if is_activated():
-                    # 检查试用码是否已被升级为正式码
-                    try:
-                        from utils.activation import check_and_apply_conversion
-                        converted, formal_code = check_and_apply_conversion()
-                        if converted:
-                            QMessageBox.information(
-                                window, '升级成功',
-                                f'您的试用版已升级为正式版！\n正式激活码：{formal_code}\n'
-                                f'感谢您使用了然成绩分析系统！'
-                            )
-                            return True
-                    except Exception:
-                        pass
+                    status, msg, should_show_dialog = verify_activation()
 
-                    # 检查试用码过期
-                    expired, msg = check_trial_expired()
-                    if expired:
-                        QMessageBox.warning(window, '试用过期', msg)
-                        deactivate()
-                        # 过期后继续弹出激活对话框（不直接返回）
-                    else:
+                    if status == 'ok':
                         return True
 
+                    if status == 'upgraded':
+                        # 试用转正式成功
+                        QMessageBox.information(
+                            window, '升级成功',
+                            f'您的试用版已升级为正式版！\n正式激活码：{msg}\n'
+                            f'感谢您使用了然成绩分析系统！'
+                        )
+                        return True
+
+                    if status == 'offline_trial':
+                        # 试用版离线模式，允许使用
+                        return True
+
+                    if status == 'offline_formal':
+                        # 正式版离线模式，允许使用
+                        return True
+
+                    if status == 'degraded':
+                        # 正式版被停用，降级为1天临时试用
+                        QMessageBox.warning(
+                            window, '激活授权变更',
+                            f'{msg}\n\n您的正式激活授权已被取消，系统已临时降级为试用版。\n'
+                            f'请在1天内联系客服获取新的激活码。'
+                        )
+                        return True
+
+                    if status == 'expired':
+                        # 试用过期或正式版被停用
+                        QMessageBox.warning(window, '激活过期', msg)
+                        deactivate()
+                        # 继续显示激活对话框
+
+                # 显示激活对话框
                 while not is_activated():
                     dialog = QDialog(window)
                     dialog.setWindowTitle('激活验证')

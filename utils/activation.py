@@ -6,6 +6,9 @@ import uuid
 import hashlib
 import platform
 import logging
+import tempfile
+import shutil
+import subprocess
 from datetime import datetime, timedelta
 
 import config
@@ -285,6 +288,8 @@ def _do_activate(code, description, fingerprint=None, is_reactivation=False, cod
             'reactivation': is_reactivation,
             'type': code_type,
             'expires_at': expires_at,
+            'last_verified_date': now,  # 最后验证日期（用于离线防篡改）
+            'last_online_check': now,   # 最后在线验证时间
         }
         os.makedirs(os.path.dirname(_ACTIVATION_FILE), exist_ok=True)
         with open(_ACTIVATION_FILE, 'w', encoding='utf-8') as f:
@@ -397,6 +402,16 @@ def _get_local_activation_info() -> dict:
     return {}
 
 
+def _save_local_activation(data: dict):
+    """保存激活信息到本地文件"""
+    try:
+        os.makedirs(os.path.dirname(_ACTIVATION_FILE), exist_ok=True)
+        with open(_ACTIVATION_FILE, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
 # --- 试用码逻辑 ---
 
 def is_trial_code(code: str) -> bool:
@@ -464,7 +479,7 @@ def auto_assign_trial_code() -> tuple:
             capture_output=True, text=True, timeout=15,
         )
         if result.returncode != 0:
-            return False, '', '无法连接激活服务器'
+            return False, '', '请检查Internet连接，激活需联网进行'
 
         codes_dir = os.path.join(tmp_dir, 'dev_toolkit', 'codes')
         if not os.path.isdir(codes_dir):
@@ -496,7 +511,7 @@ def auto_assign_trial_code() -> tuple:
                 continue
 
         if not available_code:
-            return False, '', '暂无可用的试用激活码，请联系管理员'
+            return False, '', '试用版发行数量有限，暂无剩余发行量，敬请谅解！\n详情请咨询mashangxiangfeng@qq.com'
 
         # 标记为已使用
         fingerprint = _get_device_fingerprint()
@@ -564,20 +579,198 @@ def auto_assign_trial_code() -> tuple:
 
 
 def check_trial_expired() -> tuple:
-    """检查试用是否过期，返回 (expired, message)"""
+    """检查试用是否过期（兼容旧调用）"""
     info = _get_local_activation_info()
     if info.get('type') != 'trial':
         return False, ''
+
+    # 尝试在线验证
+    code = info.get('code', '')
+    if code and code != '#TEMP':
+        remote_data = _fetch_code_from_remote(code)
+        if remote_data is not None:
+            # 在线
+            formal_code = remote_data.get('converted_to')
+            if formal_code:
+                return False, ''  # check_and_apply_conversion 会处理
+
+            used_at = remote_data.get('used_at')
+            if used_at:
+                try:
+                    activate_dt = datetime.fromisoformat(used_at)
+                    expire_dt = activate_dt + timedelta(days=TRIAL_DAYS)
+                    if datetime.now() >= expire_dt:
+                        return True, '试用已过期，请购买正式版激活码'
+                    return False, ''
+                except Exception:
+                    pass
+
+    # 离线验证
+    status, msg, _ = _verify_trial_offline(info)
+    if status == 'expired':
+        return True, msg
+    return False, ''
+
+
+def _verify_trial_offline(info: dict) -> tuple:
+    """试用版离线验证，含防篡改"""
     expires_at = info.get('expires_at')
-    if not expires_at:
-        return False, ''
+    activated_at = info.get('activated_at')
+    last_verified = info.get('last_verified_date')
+
+    now = datetime.now()
+
+    # 防篡改：如果当前时间比上次验证时间还早，说明用户调了时钟
+    if last_verified:
+        try:
+            last_dt = datetime.fromisoformat(last_verified)
+            if now < last_dt - timedelta(hours=1):  # 允许1小时时差
+                return 'expired', '检测到系统时间异常，请调整时间后联网验证', True
+        except Exception:
+            pass
+
+    if expires_at:
+        try:
+            expire_dt = datetime.fromisoformat(expires_at)
+            if now >= expire_dt:
+                return 'expired', '试用已过期，请购买正式版激活码', True
+            remaining = (expire_dt - now).total_seconds() / 86400
+            return 'offline_trial', f'试用版离线模式，剩余 {int(remaining)} 天', False
+        except Exception:
+            pass
+
+    # 没有过期时间，从激活时间计算
+    if activated_at:
+        try:
+            activate_dt = datetime.fromisoformat(activated_at)
+            expire_dt = activate_dt + timedelta(days=TRIAL_DAYS)
+            if now >= expire_dt:
+                return 'expired', '试用已过期，请购买正式版激活码', True
+            remaining = (expire_dt - now).total_seconds() / 86400
+            # 写入 expires_at 供下次使用
+            info['expires_at'] = expire_dt.isoformat()
+            _save_local_activation(info)
+            return 'offline_trial', f'试用版离线模式，剩余 {int(remaining)} 天', False
+        except Exception:
+            pass
+
+    return 'ok', '', False
+
+
+def _fall_back_to_temp_trial(original_code: str, fingerprint: str):
+    """正式版被停用时，降级为1天临时试用"""
+    now = datetime.now()
+    expires_at = (now + timedelta(days=1)).isoformat()
+
+    data = {
+        'activated': True,
+        'code': '#TEMP',
+        'description': f'临时试用（原激活码 {original_code} 被停用）',
+        'device_fingerprint': fingerprint,
+        'device_name': _get_device_name(),
+        'activated_at': now.isoformat(),
+        'reactivation': False,
+        'type': 'trial',
+        'expires_at': expires_at,
+        'last_verified_date': now.isoformat(),
+        'last_online_check': now.isoformat(),
+        'temp_trial': True,
+    }
+
     try:
-        expire_dt = datetime.fromisoformat(expires_at)
-        if datetime.now() >= expire_dt:
-            return True, '试用已过期，请购买正式版激活码'
-        return False, ''
+        os.makedirs(os.path.dirname(_ACTIVATION_FILE), exist_ok=True)
+        with open(_ACTIVATION_FILE, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
     except Exception:
-        return False, ''
+        pass
+
+
+def verify_activation() -> tuple:
+    """
+    启动时验证激活状态。
+    返回 (status, message, should_show_dialog)
+    status:
+      'ok' - 验证通过，可正常使用
+      'expired' - 试用过期
+      'degraded' - 正式版被停用，降级为1天临时试用
+      'upgraded' - 试用转正式成功
+      'offline_trial' - 试用版离线模式（继续使用）
+      'offline_formal' - 正式版离线模式（继续使用）
+      'error' - 验证出错
+    """
+    info = _get_local_activation_info()
+    if not info or not info.get('activated', False):
+        return 'error', '未激活', True
+
+    code = info.get('code', '')
+    code_type = info.get('type', 'regular')
+    fingerprint = _get_device_fingerprint()
+
+    # 尝试在线验证
+    remote_data = _fetch_code_from_remote(code)
+
+    if remote_data is None:
+        # 离线模式
+        if code_type == 'trial':
+            # 试用版离线验证
+            return _verify_trial_offline(info)
+        else:
+            # 正式版离线 - 允许使用，但记录状态
+            return 'offline_formal', '正式版离线模式', False
+
+    # 在线验证
+    if code_type == 'trial':
+        # 检查是否已转正式
+        formal_code = remote_data.get('converted_to')
+        if formal_code:
+            formal_data = _fetch_code_from_remote(formal_code)
+            if formal_data:
+                _do_activate(formal_code, formal_data.get('description', ''),
+                             fingerprint, True, 'regular')
+                return 'upgraded', formal_code, False
+
+        # 检查试用码是否被停用
+        if not remote_data.get('active', True):
+            return 'expired', '试用码已被停用', True
+
+        # 在线验证剩余天数（从服务器的 used_at 计算）
+        used_at = remote_data.get('used_at')
+        if used_at:
+            try:
+                activate_dt = datetime.fromisoformat(used_at)
+                expire_dt = activate_dt + timedelta(days=TRIAL_DAYS)
+                remaining = (expire_dt - datetime.now()).total_seconds() / 86400
+                if remaining <= 0:
+                    return 'expired', '试用已过期，请购买正式版激活码', True
+                # 更新本地过期时间（以服务器为准）
+                info['expires_at'] = expire_dt.isoformat()
+                info['last_verified_date'] = datetime.now().isoformat()
+                info['last_online_check'] = datetime.now().isoformat()
+                _save_local_activation(info)
+                return 'ok', f'试用剩余 {int(remaining)} 天', False
+            except Exception:
+                pass
+
+        # 服务器没有 used_at，回退到本地计算
+        return _verify_trial_offline(info)
+
+    else:
+        # 正式版在线验证
+        if not remote_data.get('active', True):
+            # 激活码被开发者停用 → 降级为1天临时试用
+            _fall_back_to_temp_trial(code, fingerprint)
+            return 'degraded', '激活授权已被取消，已临时降级为试用版（1天）', False
+
+        # 检查设备指纹是否匹配
+        remote_fp = remote_data.get('device_fingerprint', '')
+        if remote_fp and remote_fp != fingerprint:
+            return 'expired', '该激活码已绑定其他设备', True
+
+        # 正常
+        info['last_verified_date'] = datetime.now().isoformat()
+        info['last_online_check'] = datetime.now().isoformat()
+        _save_local_activation(info)
+        return 'ok', '正式版验证通过', False
 
 
 # --- 试用转正式 ---
