@@ -6,6 +6,7 @@
 
 import sys
 import os
+import json
 import threading
 import tempfile
 import shutil
@@ -15,7 +16,8 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QLineEdit, QTableWidget, QTableWidgetItem,
     QHeaderView, QMessageBox, QDialog, QSpinBox, QTextEdit,
-    QAbstractItemView, QFileDialog, QComboBox, QFrame, QInputDialog
+    QAbstractItemView, QFileDialog, QComboBox, QFrame, QInputDialog,
+    QTabWidget, QGroupBox, QFormLayout
 )
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer
 from PyQt6.QtGui import QFont, QColor, QIcon
@@ -24,6 +26,7 @@ from PyQt6.QtGui import QFont, QColor, QIcon
 try:
     _parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     sys.path.insert(0, _parent)
+    import config
     from utils.font_helpers import (
         BG_PRIMARY, BG_SECONDARY, BG_CARD, ACCENT, ACCENT_LIGHT,
         TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
@@ -58,6 +61,10 @@ except Exception:
     SPACING_XL = 12
     DEFAULT_FONT = 'Microsoft YaHei'
     DARK_STYLESHEET = ""
+
+    class _Config:
+        VERSION = '0.0.0'
+    config = _Config()
 
     def create_chinese_label(text, **kwargs):
         bold = kwargs.pop('bold', False)
@@ -255,6 +262,43 @@ class DevToolkitWindow(QMainWindow):
         main_layout.addLayout(title_bar)
         main_layout.addWidget(create_divider())
 
+        # ---- Tab 区域 ----
+        tabs = QTabWidget()
+        tabs.setStyleSheet(f"""
+            QTabWidget::pane {{
+                border: 1px solid {BORDER};
+                border-radius: {RADIUS_MD}px;
+                background-color: {BG_PRIMARY};
+                padding: 12px;
+            }}
+            QTabBar::tab {{
+                background-color: {BG_SECONDARY};
+                color: {TEXT_SECONDARY};
+                border: 1px solid {BORDER};
+                border-bottom: none;
+                border-top-left-radius: {RADIUS_SM}px;
+                border-top-right-radius: {RADIUS_SM}px;
+                padding: 10px 24px;
+                font-size: 14px;
+                font-weight: bold;
+            }}
+            QTabBar::tab:selected {{
+                background-color: {BG_CARD};
+                color: {TEXT_PRIMARY};
+                border-bottom: 2px solid {ACCENT};
+            }}
+            QTabBar::tab:hover {{
+                background-color: {BG_CARD};
+                color: {TEXT_PRIMARY};
+            }}
+        """)
+
+        # Tab 1: 激活码管理
+        codes_tab = QWidget()
+        codes_layout = QVBoxLayout(codes_tab)
+        codes_layout.setContentsMargins(12, 12, 12, 12)
+        codes_layout.setSpacing(12)
+
         # ---- 操作按钮区 ----
         ops_layout = QHBoxLayout()
         ops_layout.setSpacing(8)
@@ -305,7 +349,7 @@ class DevToolkitWindow(QMainWindow):
         self._btn_logs.clicked.connect(self._on_log_repo)
         ops_layout.addWidget(self._btn_logs)
 
-        main_layout.addLayout(ops_layout)
+        codes_layout.addLayout(ops_layout)
 
         # ---- 搜索栏 ----
         search_layout = QHBoxLayout()
@@ -386,7 +430,7 @@ class DevToolkitWindow(QMainWindow):
         self._btn_search_clear.clicked.connect(self._on_clear_search)
         search_layout.addWidget(self._btn_search_clear)
 
-        main_layout.addLayout(search_layout)
+        codes_layout.addLayout(search_layout)
 
         # ---- 表格区 ----
         self._table = QTableWidget()
@@ -475,7 +519,7 @@ class DevToolkitWindow(QMainWindow):
         # 双击查看详情
         self._table.cellDoubleClicked.connect(self._on_row_double_clicked)
 
-        main_layout.addWidget(self._table, 1)
+        codes_layout.addWidget(self._table, 1)
 
         # ---- 底部操作区 ----
         bottom_layout = QHBoxLayout()
@@ -526,7 +570,229 @@ class DevToolkitWindow(QMainWindow):
         )
         bottom_layout.addWidget(path_label)
 
-        main_layout.addLayout(bottom_layout)
+        codes_layout.addLayout(bottom_layout)
+
+        tabs.addTab(codes_tab, '激活码管理')
+
+        # Tab 2: 版本控制
+        version_tab = self._create_version_control_tab()
+        tabs.addTab(version_tab, '版本控制')
+
+        main_layout.addWidget(tabs)
+
+    # ---- 版本控制 Tab ----
+
+    def _create_version_control_tab(self):
+        from PyQt6.QtWidgets import (
+            QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
+            QPushButton, QTextEdit, QComboBox, QMessageBox, QFormLayout,
+            QGroupBox, QSpinBox
+        )
+        from PyQt6.QtCore import Qt
+        from utils.font_helpers import get_font
+
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setSpacing(16)
+        layout.setContentsMargins(24, 24, 24, 24)
+
+        # 当前版本信息
+        info_group = QGroupBox('当前版本信息')
+        info_layout = QFormLayout(info_group)
+
+        self._vc_version_input = QLineEdit(config.VERSION)
+        info_layout.addRow('版本号:', self._vc_version_input)
+
+        self._vc_status_combo = QComboBox()
+        self._vc_status_combo.addItems(['release (正式版)', 'beta (测试版)', 'deprecated (下架)', 'disabled (停用)'])
+        # 根据当前 version.json 设置默认值
+        info_layout.addRow('发布状态:', self._vc_status_combo)
+
+        self._vc_download_url = QLineEdit()
+        self._vc_download_url.setPlaceholderText('更新包下载链接 (zip文件)')
+        info_layout.addRow('下载链接:', self._vc_download_url)
+
+        self._vc_backup_url = QLineEdit()
+        self._vc_backup_url.setPlaceholderText('备用下载链接')
+        info_layout.addRow('备用链接:', self._vc_backup_url)
+
+        self._vc_release_notes = QTextEdit()
+        self._vc_release_notes.setPlaceholderText('本次更新内容...')
+        self._vc_release_notes.setMaximumHeight(120)
+        info_layout.addRow('更新说明:', self._vc_release_notes)
+
+        self._vc_force_update = QComboBox()
+        self._vc_force_update.addItems(['否', '是'])
+        info_layout.addRow('强制更新:', self._vc_force_update)
+
+        self._vc_min_version = QLineEdit('0.0.0')
+        self._vc_min_version.setPlaceholderText('最低支持的旧版本号')
+        info_layout.addRow('最低版本:', self._vc_min_version)
+
+        self._vc_hash_input = QLineEdit()
+        self._vc_hash_input.setPlaceholderText('SHA-256 哈希值 (选填)')
+        info_layout.addRow('SHA-256:', self._vc_hash_input)
+
+        layout.addWidget(info_group)
+
+        # 按钮区域
+        btn_layout = QHBoxLayout()
+        btn_layout.setSpacing(12)
+
+        load_btn = QPushButton('加载当前配置')
+        load_btn.clicked.connect(self._vc_load_config)
+        btn_layout.addWidget(load_btn)
+
+        save_btn = QPushButton('保存并发布')
+        save_btn.setStyleSheet('background-color: #2196F3; color: white; padding: 8px 20px; border-radius: 6px;')
+        save_btn.clicked.connect(self._vc_save_and_publish)
+        btn_layout.addWidget(save_btn)
+
+        push_btn = QPushButton('推送到远程')
+        push_btn.setStyleSheet('background-color: #4CAF50; color: white; padding: 8px 20px; border-radius: 6px;')
+        push_btn.clicked.connect(self._vc_push_remote)
+        btn_layout.addWidget(push_btn)
+
+        btn_layout.addStretch()
+        layout.addLayout(btn_layout)
+
+        # 说明文字
+        desc_label = QLabel(
+            '版本状态说明：\n'
+            '• release (正式版) - 正式发布的稳定版本，支持自动更新\n'
+            '• beta (测试版) - 测试版本，用户可选择是否更新\n'
+            '• deprecated (下架) - 不再支持的旧版本，提示用户更新\n'
+            '• disabled (停用) - 强制更新的版本，使用该版本的用户必须更新'
+        )
+        desc_label.setStyleSheet('color: #888; font-size: 12px;')
+        desc_label.setWordWrap(True)
+        layout.addWidget(desc_label)
+
+        layout.addStretch()
+
+        # 加载当前配置
+        self._vc_load_config()
+
+        return tab
+
+    def _vc_load_config(self):
+        """加载当前 version.json 配置"""
+        try:
+            updater_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'updater')
+            version_path = os.path.join(updater_dir, 'version.json')
+            if os.path.exists(version_path):
+                with open(version_path, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                self._vc_version_input.setText(data.get('version', config.VERSION))
+                status = data.get('status', 'release')
+                status_map = {'release': 0, 'beta': 1, 'deprecated': 2, 'disabled': 3}
+                self._vc_status_combo.setCurrentIndex(status_map.get(status, 0))
+                self._vc_download_url.setText(data.get('download_url', ''))
+                self._vc_backup_url.setText(data.get('download_url_backup', ''))
+                self._vc_release_notes.setPlainText(data.get('release_notes', ''))
+                self._vc_force_update.setCurrentIndex(1 if data.get('force_update', False) else 0)
+                self._vc_min_version.setText(data.get('min_version', '0.0.0'))
+                self._vc_hash_input.setText(data.get('package_hash', ''))
+        except Exception as e:
+            QMessageBox.warning(self, '加载失败', f'无法加载当前配置: {type(e).__name__}')
+
+    def _vc_save_and_publish(self):
+        """保存 version.json 到本地"""
+        try:
+            updater_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'updater')
+            version_path = os.path.join(updater_dir, 'version.json')
+
+            status_map = {0: 'release', 1: 'beta', 2: 'deprecated', 3: 'disabled'}
+            data = {
+                'version': self._vc_version_input.text().strip() or config.VERSION,
+                'status': status_map.get(self._vc_status_combo.currentIndex(), 'release'),
+                'download_url': self._vc_download_url.text().strip(),
+                'download_url_backup': self._vc_backup_url.text().strip(),
+                'package_hash': self._vc_hash_input.text().strip(),
+                'package_size': 0,
+                'release_notes': self._vc_release_notes.toPlainText().strip(),
+                'force_update': self._vc_force_update.currentIndex() == 1,
+                'min_version': self._vc_min_version.text().strip() or '0.0.0',
+                'deprecated_versions': [],
+            }
+
+            os.makedirs(os.path.dirname(version_path), exist_ok=True)
+            with open(version_path, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+
+            status_text = status_map.get(self._vc_status_combo.currentIndex(), 'release')
+            QMessageBox.information(self, '发布成功',
+                f'版本 {data["version"]} ({status_text}) 已保存到 version.json')
+        except Exception as e:
+            QMessageBox.critical(self, '保存失败', f'保存配置时出错: {type(e).__name__}')
+
+    def _vc_push_remote(self):
+        """将 version.json 推送到 GitCode updater 分支"""
+        try:
+            reply = QMessageBox.question(
+                self, '确认推送',
+                '确定要将 version.json 推送到 GitCode updater 分支吗？\n'
+                '这将影响所有用户的自动更新检测。',
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+
+            import tempfile
+            import shutil
+            import subprocess
+
+            updater_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'updater')
+            version_path = os.path.join(updater_dir, 'version.json')
+
+            if not os.path.exists(version_path):
+                QMessageBox.warning(self, '错误', 'version.json 不存在，请先保存')
+                return
+
+            # 使用临时目录推送
+            temp_dir = tempfile.mkdtemp(prefix='liaoran_updater_')
+            try:
+                # 克隆 updater 分支
+                result = subprocess.run(
+                    ['git', 'clone', '--depth', '1', '--branch', 'updater', '--single-branch',
+                     'https://awic6688:MEU2VuCKpeBbCgvj3DyRMJGz@gitcode.com/awic6688/Liaoran.git',
+                     temp_dir],
+                    capture_output=True, text=True, timeout=30
+                )
+
+                if result.returncode != 0:
+                    # updater 分支不存在，初始化
+                    subprocess.run(['git', 'init'], cwd=temp_dir, capture_output=True)
+                    subprocess.run(['git', 'remote', 'add', 'origin',
+                        'https://awic6688:MEU2VuCKpeBbCgvj3DyRMJGz@gitcode.com/awic6688/Liaoran.git'],
+                        cwd=temp_dir, capture_output=True)
+
+                # 复制 version.json
+                shutil.copy2(version_path, os.path.join(temp_dir, 'version.json'))
+
+                # 提交并推送
+                subprocess.run(['git', 'config', 'user.name', 'Liaoran Bot'], cwd=temp_dir, capture_output=True)
+                subprocess.run(['git', 'config', 'user.email', 'bot@liaoran.local'], cwd=temp_dir, capture_output=True)
+                subprocess.run(['git', 'add', 'version.json'], cwd=temp_dir, capture_output=True)
+
+                status = subprocess.run(['git', 'status', '--porcelain'], cwd=temp_dir, capture_output=True, text=True)
+                if status.stdout.strip():
+                    subprocess.run(['git', 'commit', '-m', 'release: update version.json'],
+                        cwd=temp_dir, capture_output=True)
+                    push_result = subprocess.run(
+                        ['git', 'push', 'origin', 'HEAD:updater'],
+                        cwd=temp_dir, capture_output=True, text=True, timeout=30
+                    )
+                    if push_result.returncode == 0:
+                        QMessageBox.information(self, '推送成功', 'version.json 已推送到 updater 分支')
+                    else:
+                        QMessageBox.critical(self, '推送失败', push_result.stderr or '未知错误')
+                else:
+                    QMessageBox.information(self, '无变更', 'version.json 内容无变化')
+            finally:
+                shutil.rmtree(temp_dir, ignore_errors=True)
+        except Exception as e:
+            QMessageBox.critical(self, '推送失败', f'推送时出错: {type(e).__name__}')
 
     # ---- 数据操作 ----
 

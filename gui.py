@@ -32,6 +32,11 @@ except Exception as e:
     traceback.print_exc()
     sys.exit(1)
 
+# 自动更新
+VERSION_URLS = [
+    'https://gitcode.com/awic6688/Liaoran/raw/updater/version.json',
+]
+
 
 def run_gui():
     """运行GUI"""
@@ -150,6 +155,13 @@ def _init_and_run(app, splash):
                 from utils.log_uploader import LogUploader
                 uploader = LogUploader()
                 uploader.upload_logs()
+            except Exception:
+                pass
+
+            # 触发静默更新（如果有待更新）
+            try:
+                from updater.gui_integration import maybe_trigger_update_on_exit
+                maybe_trigger_update_on_exit(app_name='Liaoran', source_entry='gui.py')
             except Exception:
                 pass
 
@@ -489,6 +501,21 @@ def _init_and_run(app, splash):
                 print(f"[警告] 激活检查失败: {e}")
                 return True  # 激活系统出错时不阻止使用
 
+        def _check_for_updates():
+            """启动时异步检查更新"""
+            try:
+                from updater.gui_integration import check_update_on_startup
+                check_update_on_startup(
+                    parent_widget=window,
+                    current_version=config.VERSION,
+                    version_urls=VERSION_URLS,
+                    app_name='Liaoran',
+                    display_name='了然成绩分析系统',
+                )
+            except Exception as e:
+                # 更新检查失败不影响主程序运行
+                pass
+
         def _on_window_shown():
             """窗口显示后的初始化"""
             main_screen.on_enter()
@@ -539,6 +566,8 @@ def _init_and_run(app, splash):
             if not _check_activation():
                 app.quit()
                 return
+            # 激活成功后才检查更新
+            _check_for_updates()
             # 激活通过后，检查 Ollama 权限（试用版禁用 Ollama）
             try:
                 from utils import activation
