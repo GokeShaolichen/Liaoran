@@ -38,6 +38,7 @@ from PyQt6.QtCore import QDate
 from utils.excel_reader import ExcelReader
 from data.database import DatabaseManager
 from utils.logger import Logger
+from ui.workflow.shared import ImportWorker
 
 
 class Step2Mixin:

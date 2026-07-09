@@ -11,6 +11,7 @@ import threading
 import tempfile
 import shutil
 import fnmatch
+import logging
 
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -586,7 +587,7 @@ class DevToolkitWindow(QMainWindow):
         from PyQt6.QtWidgets import (
             QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
             QPushButton, QTextEdit, QComboBox, QMessageBox, QFormLayout,
-            QGroupBox, QSpinBox
+            QGroupBox
         )
         from PyQt6.QtCore import Qt
         from utils.font_helpers import get_font
@@ -753,19 +754,26 @@ class DevToolkitWindow(QMainWindow):
             temp_dir = tempfile.mkdtemp(prefix='liaoran_updater_')
             try:
                 # 克隆 updater 分支
+                try:
+                    import remote_config as _rc
+                    _push_url = getattr(_rc, 'REMOTE_URL_WITH_TOKEN', '') or getattr(_rc, 'REMOTE_URL', '')
+                except Exception:
+                    _push_url = ''
+                if not _push_url:
+                    QMessageBox.warning(self, '错误', '未配置远程仓库地址，请先配置 remote_config.py')
+                    return
+
                 result = subprocess.run(
                     ['git', 'clone', '--depth', '1', '--branch', 'updater', '--single-branch',
-                     'https://awic6688:MEU2VuCKpeBbCgvj3DyRMJGz@gitcode.com/awic6688/Liaoran.git',
-                     temp_dir],
+                     _push_url, temp_dir],
                     capture_output=True, text=True, timeout=30
                 )
 
                 if result.returncode != 0:
                     # updater 分支不存在，初始化
                     subprocess.run(['git', 'init'], cwd=temp_dir, capture_output=True)
-                    subprocess.run(['git', 'remote', 'add', 'origin',
-                        'https://awic6688:MEU2VuCKpeBbCgvj3DyRMJGz@gitcode.com/awic6688/Liaoran.git'],
-                        cwd=temp_dir, capture_output=True)
+                    subprocess.run(['git', 'remote', 'add', 'origin', _push_url],
+                                   cwd=temp_dir, capture_output=True)
 
                 # 复制 version.json
                 shutil.copy2(version_path, os.path.join(temp_dir, 'version.json'))
@@ -827,7 +835,7 @@ class DevToolkitWindow(QMainWindow):
             finally:
                 shutil.rmtree(tmp_dir, ignore_errors=True)
         except Exception as e:
-            self.logger.warning(f"同步检查失败（不影响本地使用）: {e}")
+            logging.getLogger(config.APP_NAME).warning(f"同步检查失败（不影响本地使用）: {e}")
 
     def _refresh_table(self, filter_text=None, filter_type=None):
         """刷新表格数据"""
@@ -1175,9 +1183,9 @@ class DevToolkitWindow(QMainWindow):
             dots = '.' * (self._push_pulse_count % 4)
             self._btn_push.setText(f'推送中{dots}')
             if self._push_pulse_count < 60:  # 最多30秒
-                self._push_pulse_timer = QTimer.singleShot(500, _pulse)
+                QTimer.singleShot(500, _pulse)
 
-        self._push_pulse_timer = QTimer.singleShot(500, _pulse)
+        QTimer.singleShot(500, _pulse)
 
         # 断开旧 worker 的信号连接，防止多次点击时旧信号干扰按钮状态
         if hasattr(self, '_worker') and self._worker is not None:

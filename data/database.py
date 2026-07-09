@@ -327,6 +327,8 @@ class DatabaseManager:
 
     def update_exam(self, exam_id, name=None, date=None, grade=None):
         """更新考试信息"""
+        if not exam_id:
+            raise ValueError("考试ID不能为空")
         conn = self.get_connection()
         try:
             cursor = conn.cursor()
@@ -654,6 +656,8 @@ class DatabaseManager:
 
     def update_student(self, student_id, name=None, class_id=None, student_id_text=None):
         """更新学生"""
+        if not student_id:
+            raise ValueError("学生ID不能为空")
         conn = self.get_connection()
         try:
             cursor = conn.cursor()
@@ -956,6 +960,8 @@ class DatabaseManager:
 
     def update_score(self, score_id, score=None, rank=None, class_rank=None, grade_rank=None):
         """更新成绩"""
+        if not score_id:
+            raise ValueError("成绩ID不能为空")
         conn = self.get_connection()
         try:
             cursor = conn.cursor()

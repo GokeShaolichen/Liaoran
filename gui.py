@@ -170,7 +170,7 @@ def _init_and_run(app, splash):
         # 数据库初始化
         try:
             from data.database import DatabaseManager
-            DatabaseManager()
+            window._db_manager = DatabaseManager()
         except Exception as e:
             print(f"[警告] 数据库初始化失败: {e}")
             traceback.print_exc()
@@ -178,7 +178,7 @@ def _init_and_run(app, splash):
         # AI 模块初始化
         try:
             from ai.ai_module import SmartAIModule
-            SmartAIModule()
+            window._ai_module = SmartAIModule()
         except Exception as e:
             print(f"[警告] AI模块初始化失败: {e}")
             traceback.print_exc()
@@ -202,7 +202,7 @@ def _init_and_run(app, splash):
         from PyQt6.QtWidgets import (QInputDialog, QLineEdit, QMessageBox,
                                      QDialog, QVBoxLayout, QHBoxLayout,
                                      QPushButton, QLabel, QProgressBar)
-        from PyQt6.QtCore import QThread, pyqtSignal
+        from PyQt6.QtCore import QThread, pyqtSignal, QTimer
         from PyQt6.QtGui import QShortcut, QKeySequence
 
         # 创建页面容器

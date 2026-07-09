@@ -68,9 +68,9 @@ class ExcelReader:
             return None, f'不支持的文件格式：{ext}，仅支持 {", ".join(self.supported_formats)}'
         
         try:
-            # 根据扩展名选择引擎：.xls 使用 xlrd，.xlsx 使用 openpyxl
+            # 根据扩展名选择引擎：.xls 使用 xlrd，.xlsx/.xlsm 使用 openpyxl
             ext_lower = ext.lower()
-            engine = 'openpyxl' if ext_lower == '.xlsx' else 'xlrd'
+            engine = 'xlrd' if ext_lower == '.xls' else 'openpyxl'
             if sheet_name:
                 df = pd.read_excel(file_path, sheet_name=sheet_name, engine=engine)
             else:

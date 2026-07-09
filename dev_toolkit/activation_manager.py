@@ -145,6 +145,7 @@ def _save_code_file(code: str, data: dict = None):
         data = {
             "code": code,
             "description": "",
+            "type": "regular",
             "created": datetime.now().isoformat(),
             "active": True,
             "used": False,

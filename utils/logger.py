@@ -110,16 +110,19 @@ class Logger:
             else:
                 result['name'] = '*'
         # 脱敏成绩（保留区间）
-        if 'score' in result and isinstance(result['score'], (int, float)):
-            score = result['score']
-            if score >= 90:
-                result['score'] = '90-100'
-            elif score >= 80:
-                result['score'] = '80-89'
-            elif score >= 60:
-                result['score'] = '60-79'
-            else:
-                result['score'] = '0-59'
+        if 'score' in result:
+            try:
+                score = float(result['score'])
+                if score >= 90:
+                    result['score'] = '90-100'
+                elif score >= 80:
+                    result['score'] = '80-89'
+                elif score >= 60:
+                    result['score'] = '60-79'
+                else:
+                    result['score'] = '0-59'
+            except (ValueError, TypeError):
+                pass
         return result
 
     def log_user_action(self, user_role, action, details=None):

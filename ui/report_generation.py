@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QDialog,
-    QTextBrowser, QFrame,
+    QTextBrowser, QFrame, QScrollArea,
     QMessageBox, QApplication,
 )
 from PyQt6.QtCore import Qt, pyqtSignal

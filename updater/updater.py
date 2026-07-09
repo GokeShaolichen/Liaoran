@@ -78,6 +78,12 @@ class Updater:
                 return pkg_path
             except Exception:
                 continue
+        # 所有URL均失败，清理可能的部分下载文件
+        try:
+            if pkg_path.exists():
+                pkg_path.unlink()
+        except Exception:
+            pass
         return None
 
     def _verify(self, pkg_path: Path) -> bool:

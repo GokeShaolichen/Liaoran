@@ -118,7 +118,7 @@ class ReportGenerator:
             for subject, stat in stats.items():
                 mean = stat.get('mean', 0)
                 median = stat.get('median', 0)
-                stdev = stat.get('stdev', 0)
+                stdev = stat.get('std', 0)
                 pass_rate = stat.get('pass_rate', 0)
                 count = stat.get('count', 0)
                 f.write(f"  {subject}：\n")
@@ -167,7 +167,7 @@ class ReportGenerator:
             for subject, stat in stats.items():
                 mean = stat.get('mean', 0)
                 pass_rate = stat.get('pass_rate', 0)
-                stdev = stat.get('stdev', 0)
+                stdev = stat.get('std', 0)
                 f.write(f"  {subject}：均分 {mean:.2f}，及格率 {pass_rate:.1f}%，标准差 {stdev:.2f}\n")
             # 成绩分化预警
             high_stdev = [(subj, stat) for subj, stat in stats.items() if stat.get('stdev', 0) > 15]

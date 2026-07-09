@@ -49,7 +49,7 @@ try:
         if os.path.exists(font_path):
             pyecharts_font = font_path
             break
-except:
+except Exception:
     pass
 
 # 获取平台优化字体列表

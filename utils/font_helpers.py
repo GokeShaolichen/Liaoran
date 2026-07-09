@@ -69,6 +69,18 @@ else:
     DEFAULT_FONT = 'Noto Sans CJK SC'
 
 
+def get_font(size=14, bold=False):
+    """获取 QFont 对象
+
+    Args:
+        size: 字体大小 (默认 14)
+        bold: 是否加粗 (默认 False)
+    """
+    font = QFont(DEFAULT_FONT, size)
+    font.setBold(bold)
+    return font
+
+
 # ============================================================
 # 深色主题全局样式表
 # ============================================================

@@ -893,7 +893,10 @@ class DeveloperToolsScreen(QWidget):
                         pass
                 conn.commit()
             finally:
-                conn.close()
+                try:
+                    conn.close()
+                except Exception:
+                    pass
 
             self.logger.info('恢复出厂设置：所有数据已清空，配置已恢复为默认值')
             QMessageBox.information(self, '成功', '已恢复出厂设置，所有数据已清空')

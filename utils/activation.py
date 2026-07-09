@@ -193,7 +193,7 @@ def activate_with_code(code: str) -> tuple:
 def _find_remote_code_by_fingerprint(fingerprint):
     """
     遍历远程 activation 分支的所有激活码，查找与给定指纹匹配的。
-    返回匹配的 (code, description) 或 (None, None)。
+    返回匹配的 (code, description, code_type) 或 (None, None, None)。
     """
     import subprocess
     import tempfile
@@ -226,13 +226,13 @@ def _find_remote_code_by_fingerprint(fingerprint):
                     matched_code = data.get('code', '')
                     if is_trial_code(matched_code):
                         continue
-                    return matched_code, data.get('description', '设备恢复')
+                    return matched_code, data.get('description', '设备恢复'), data.get('type', 'regular')
             except Exception:
                 continue
 
-        return None, None
+        return None, None, None
     except Exception:
-        return None, None
+        return None, None, None
     finally:
         if tmp_dir:
             shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -253,13 +253,14 @@ def reactivate_device() -> tuple:
             local_info.get('code', 'UNKNOWN'),
             local_info.get('description', '设备恢复'),
             fingerprint,
-            True
+            True,
+            local_info.get('type', 'regular')
         )
 
     # 本地无记录，查询远程所有激活码的指纹
-    code, description = _find_remote_code_by_fingerprint(fingerprint)
+    code, description, remote_type = _find_remote_code_by_fingerprint(fingerprint)
     if code:
-        return _do_activate(code, description or '设备恢复', fingerprint, True)
+        return _do_activate(code, description or '设备恢复', fingerprint, True, remote_type or 'regular')
 
     return False, '未找到与该设备匹配的激活记录，请重新输入激活码。'
 
