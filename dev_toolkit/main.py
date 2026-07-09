@@ -609,9 +609,15 @@ class DevToolkitWindow(QMainWindow):
         # 根据当前 version.json 设置默认值
         info_layout.addRow('发布状态:', self._vc_status_combo)
 
+        download_row = QHBoxLayout()
         self._vc_download_url = QLineEdit()
         self._vc_download_url.setPlaceholderText('更新包下载链接 (zip文件)')
-        info_layout.addRow('下载链接:', self._vc_download_url)
+        self._btn_select_zip = QPushButton('选择文件')
+        self._btn_select_zip.setFixedWidth(100)
+        self._btn_select_zip.clicked.connect(self._vc_select_zip)
+        download_row.addWidget(self._vc_download_url)
+        download_row.addWidget(self._btn_select_zip)
+        info_layout.addRow('下载链接:', download_row)
 
         self._vc_backup_url = QLineEdit()
         self._vc_backup_url.setPlaceholderText('备用下载链接')
@@ -649,10 +655,10 @@ class DevToolkitWindow(QMainWindow):
         save_btn.clicked.connect(self._vc_save_and_publish)
         btn_layout.addWidget(save_btn)
 
-        push_btn = QPushButton('推送到远程')
-        push_btn.setStyleSheet('background-color: #4CAF50; color: white; padding: 8px 20px; border-radius: 6px;')
-        push_btn.clicked.connect(self._vc_push_remote)
-        btn_layout.addWidget(push_btn)
+        self._btn_push_vc = QPushButton('推送到远程')
+        self._btn_push_vc.setStyleSheet('background-color: #4CAF50; color: white; padding: 8px 20px; border-radius: 6px;')
+        self._btn_push_vc.clicked.connect(self._vc_push_remote)
+        btn_layout.addWidget(self._btn_push_vc)
 
         btn_layout.addStretch()
         layout.addLayout(btn_layout)
@@ -668,6 +674,18 @@ class DevToolkitWindow(QMainWindow):
         desc_label.setStyleSheet('color: #888; font-size: 12px;')
         desc_label.setWordWrap(True)
         layout.addWidget(desc_label)
+
+        # 打包按钮区域
+        pack_btn_layout = QHBoxLayout()
+        pack_btn_layout.setSpacing(12)
+
+        self._btn_auto_py2exe = QPushButton('一键启动 auto-py-to-exe')
+        self._btn_auto_py2exe.setStyleSheet('background-color: #FF6B6B; color: white; padding: 8px 20px; border-radius: 6px; font-size: 14px;')
+        self._btn_auto_py2exe.clicked.connect(self._vc_launch_auto_py2exe)
+        pack_btn_layout.addWidget(self._btn_auto_py2exe)
+
+        pack_btn_layout.addStretch()
+        layout.addLayout(pack_btn_layout)
 
         layout.addStretch()
 
@@ -729,6 +747,7 @@ class DevToolkitWindow(QMainWindow):
 
     def _vc_push_remote(self):
         """将 version.json 推送到 GitCode updater 分支"""
+        _started = False
         try:
             reply = QMessageBox.question(
                 self, '确认推送',
@@ -738,6 +757,10 @@ class DevToolkitWindow(QMainWindow):
             )
             if reply != QMessageBox.StandardButton.Yes:
                 return
+
+            self._btn_push_vc.setEnabled(False)
+            self._btn_push_vc.setText('推送中...')
+            _started = True
 
             import tempfile
             import shutil
@@ -800,7 +823,198 @@ class DevToolkitWindow(QMainWindow):
             finally:
                 shutil.rmtree(temp_dir, ignore_errors=True)
         except Exception as e:
+            if _started:
+                self._btn_push_vc.setEnabled(True)
+                self._btn_push_vc.setText('推送到远程')
             QMessageBox.critical(self, '推送失败', f'推送时出错: {type(e).__name__}')
+        finally:
+            if _started:
+                self._btn_push_vc.setEnabled(True)
+                self._btn_push_vc.setText('推送到远程')
+
+    # ---- zip上传 & auto-py-to-exe ----
+
+    def _vc_select_zip(self):
+        """选择zip包并上传到GitCode，自动生成下载链接"""
+        from PyQt6.QtWidgets import QFileDialog
+        import tempfile
+        import shutil
+        import subprocess
+        import hashlib
+
+        # 选择zip文件
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, '选择更新包', '', 'ZIP文件 (*.zip)'
+        )
+        if not file_path:
+            return
+
+        # 确认上传
+        reply = QMessageBox.question(
+            self, '上传更新包',
+            f'确定要将 {os.path.basename(file_path)} 上传到 GitCode updater 分支吗？\n'
+            f'文件大小: {os.path.getsize(file_path) / 1024 / 1024:.1f} MB',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        self._btn_select_zip.setEnabled(False)
+        self._btn_select_zip.setText('上传中...')
+
+        try:
+            import remote_config as _rc
+            push_url = getattr(_rc, 'REMOTE_URL_WITH_TOKEN', '') or getattr(_rc, 'REMOTE_URL', '')
+            if not push_url:
+                QMessageBox.warning(self, '错误', '未配置远程仓库地址')
+                return
+
+            temp_dir = tempfile.mkdtemp(prefix='liaoran_upload_')
+            try:
+                # 克隆或初始化 updater 分支
+                result = subprocess.run(
+                    ['git', 'clone', '--depth', '1', '--branch', 'updater', '--single-branch',
+                     push_url, temp_dir],
+                    capture_output=True, text=True, timeout=30
+                )
+                if result.returncode != 0:
+                    subprocess.run(['git', 'init'], cwd=temp_dir, capture_output=True)
+                    subprocess.run(['git', 'remote', 'add', 'origin', push_url],
+                                   cwd=temp_dir, capture_output=True)
+
+                # 创建 packages 目录
+                packages_dir = os.path.join(temp_dir, 'packages')
+                os.makedirs(packages_dir, exist_ok=True)
+
+                # 复制zip包
+                version = self._vc_version_input.text().strip() or config.VERSION
+                zip_filename = f'Liaoran_v{version}.zip'
+                dest_path = os.path.join(packages_dir, zip_filename)
+                shutil.copy2(file_path, dest_path)
+
+                # 计算文件大小和SHA-256
+                sha256 = hashlib.sha256()
+                with open(file_path, 'rb') as f:
+                    for chunk in iter(lambda: f.read(65536), b''):
+                        sha256.update(chunk)
+                file_hash = sha256.hexdigest()
+                file_size = os.path.getsize(file_path)
+
+                # 提交并推送
+                subprocess.run(['git', 'config', 'user.name', 'Liaoran Bot'], cwd=temp_dir, capture_output=True)
+                subprocess.run(['git', 'config', 'user.email', 'bot@liaoran.local'], cwd=temp_dir, capture_output=True)
+                subprocess.run(['git', 'add', '.'], cwd=temp_dir, capture_output=True)
+
+                status = subprocess.run(['git', 'status', '--porcelain'], cwd=temp_dir, capture_output=True, text=True)
+                if status.stdout.strip():
+                    subprocess.run(['git', 'commit', '-m', f'release: upload package v{version}'],
+                        cwd=temp_dir, capture_output=True)
+                    push_result = subprocess.run(
+                        ['git', 'push', 'origin', 'HEAD:updater'],
+                        cwd=temp_dir, capture_output=True, text=True, timeout=60
+                    )
+                    if push_result.returncode != 0:
+                        QMessageBox.critical(self, '上传失败', push_result.stderr or '未知错误')
+                        return
+
+                # 生成下载链接
+                download_url = f'https://gitcode.com/awic6688/Liaoran/raw/updater/packages/{zip_filename}'
+                self._vc_download_url.setText(download_url)
+                self._vc_hash_input.setText(file_hash)
+
+                # 自动计算文件大小（MB）
+                size_mb = file_size / 1024 / 1024
+
+                QMessageBox.information(self, '上传成功',
+                    f'更新包已上传\n\n'
+                    f'下载链接: {download_url}\n'
+                    f'文件大小: {size_mb:.1f} MB\n'
+                    f'SHA-256: {file_hash[:16]}...\n\n'
+                    f'链接和哈希已自动填入，请保存并推送 version.json')
+            finally:
+                shutil.rmtree(temp_dir, ignore_errors=True)
+        except Exception as e:
+            QMessageBox.critical(self, '上传失败', f'上传时出错: {type(e).__name__}')
+        finally:
+            self._btn_select_zip.setEnabled(True)
+            self._btn_select_zip.setText('选择文件')
+
+    def _vc_launch_auto_py2exe(self):
+        """启动 auto-py-to-exe 并读取 Packing_config.json"""
+        import subprocess
+        import sys
+
+        try:
+            # 检查是否已安装 auto-py-to-exe
+            try:
+                import auto_py_to_exe
+            except ImportError:
+                reply = QMessageBox.question(
+                    self, '安装依赖',
+                    'auto-py-to-exe 未安装，是否立即安装？',
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+                )
+                if reply != QMessageBox.StandardButton.Yes:
+                    return
+                # 安装
+                result = subprocess.run(
+                    [sys.executable, '-m', 'pip', 'install', 'auto-py-to-exe'],
+                    capture_output=True, text=True, timeout=120
+                )
+                if result.returncode != 0:
+                    QMessageBox.critical(self, '安装失败', f'安装 auto-py-to-exe 失败:\n{result.stderr}')
+                    return
+
+            # 检查 Packing_config.json
+            work_dir = os.getcwd()
+            config_path = os.path.join(work_dir, 'Packing_config.json')
+            config_args = []
+            if os.path.exists(config_path):
+                try:
+                    with open(config_path, 'r', encoding='utf-8') as f:
+                        pack_config = json.load(f)
+                    # 从配置中提取常用参数
+                    if 'path' in pack_config:
+                        config_args = ['--', pack_config.get('path', '')]
+                    QMessageBox.information(self, '配置已加载',
+                        f'已读取 Packing_config.json\n\n'
+                        f'配置内容: {json.dumps(pack_config, ensure_ascii=False, indent=2)[:200]}...')
+                except Exception as e:
+                    QMessageBox.warning(self, '配置读取失败',
+                        f'读取 Packing_config.json 失败: {type(e).__name__}\n'
+                        f'将使用默认配置启动。')
+            else:
+                reply = QMessageBox.question(
+                    self, '未找到配置文件',
+                    f'工作目录 {work_dir} 中未找到 Packing_config.json\n'
+                    f'是否使用默认配置启动？',
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+                )
+                if reply != QMessageBox.StandardButton.Yes:
+                    return
+
+            # 启动 auto-py-to-exe
+            if sys.platform == 'win32':
+                startupinfo = subprocess.STARTUPINFO()
+                startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                subprocess.Popen(
+                    [sys.executable, '-m', 'auto_py_to_exe'] + config_args,
+                    startupinfo=startupinfo,
+                    creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+            else:
+                subprocess.Popen(
+                    [sys.executable, '-m', 'auto_py_to_exe'] + config_args,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+
+            QMessageBox.information(self, '启动成功',
+                'auto-py-to-exe 已启动\n\n'
+                '提示：打包完成后，请将生成的 zip 包通过"选择文件"上传到 GitCode。')
+        except Exception as e:
+            QMessageBox.critical(self, '启动失败', f'启动 auto-py-to-exe 失败: {type(e).__name__}')
 
     # ---- 数据操作 ----
 

@@ -417,6 +417,9 @@ def _init_and_run(app, splash):
                     def _pulse():
                         """激活按钮脉冲动画"""
                         pulse_state['count'] += 1
+                        if pulse_state['count'] >= 9999:  # 被停止标记
+                            activate_btn.setText('激活')
+                            return
                         dots = '.' * (pulse_state['count'] % 4)
                         activate_btn.setText(f'验证中{dots}')
                         if pulse_state['count'] < 60:  # 最多30秒
@@ -424,13 +427,7 @@ def _init_and_run(app, splash):
 
                     def _stop_pulse():
                         """停止脉冲动画"""
-                        if pulse_state['timer']:
-                            try:
-                                QTimer.singleShot(0, lambda: None)  # no-op
-                            except Exception:
-                                pass
-                        pulse_state['count'] = 0
-                        activate_btn.setText('激活')
+                        pulse_state['count'] = 9999  # 设置为大于60的值，使 _pulse 停止
 
                     def on_result_ready(success, msg):
                         progress_bar.hide()
@@ -530,6 +527,7 @@ def _init_and_run(app, splash):
                                     self.result.emit(False, '', f'试用码分配失败: {type(e).__name__}')
 
                         tw = TrialWorker()
+                        worker[0] = tw
                         tw.result.connect(_on_trial_result)
                         tw.start()
 
