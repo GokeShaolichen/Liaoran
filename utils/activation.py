@@ -444,6 +444,125 @@ def is_ollama_allowed() -> bool:
     return info.get('activated', False)
 
 
+def auto_assign_trial_code() -> tuple:
+    """
+    自动分配试用激活码。
+    从远程仓库查找未使用的试用码，标记为已使用并本地激活。
+    Returns: (success, trial_code, message)
+    """
+    if not REMOTE_URL_WITH_TOKEN:
+        return False, '', '远程仓库未配置，无法自动分配试用码'
+
+    tmp_dir = None
+    try:
+        tmp_dir = tempfile.mkdtemp(prefix='liaoran_act_trial_')
+
+        # 浅克隆 activation 分支
+        result = subprocess.run(
+            ['git', 'clone', '--depth=1', '--branch=activation',
+             '--single-branch', REMOTE_URL_WITH_TOKEN, tmp_dir],
+            capture_output=True, text=True, timeout=15,
+        )
+        if result.returncode != 0:
+            return False, '', '无法连接激活服务器'
+
+        codes_dir = os.path.join(tmp_dir, 'dev_toolkit', 'codes')
+        if not os.path.isdir(codes_dir):
+            return False, '', '激活服务器数据异常'
+
+        # 查找未使用的试用码
+        available_code = None
+        code_data = None
+        code_file = None
+        for filename in os.listdir(codes_dir):
+            if not filename.endswith('.json'):
+                continue
+            filepath = os.path.join(codes_dir, filename)
+            try:
+                with open(filepath, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                code = data.get('code', '')
+                if not is_trial_code(code):
+                    continue
+                if data.get('used', False):
+                    continue
+                if data.get('active', True) is False:
+                    continue
+                available_code = code
+                code_data = data
+                code_file = filepath
+                break
+            except Exception:
+                continue
+
+        if not available_code:
+            return False, '', '暂无可用的试用激活码，请联系管理员'
+
+        # 标记为已使用
+        fingerprint = _get_device_fingerprint()
+        device_name = _get_device_name()
+        now = datetime.now().isoformat()
+
+        code_data['used'] = True
+        code_data['used_at'] = now
+        code_data['device_fingerprint'] = fingerprint
+        code_data['device_name'] = device_name
+        code_data['activated_at'] = now
+
+        with open(code_file, 'w', encoding='utf-8') as f:
+            json.dump(code_data, f, ensure_ascii=False, indent=2)
+
+        # 提交并推送
+        subprocess.run(
+            ['git', '-C', tmp_dir, 'config', 'user.email', 'bot@liaoran.local'],
+            capture_output=True, timeout=5,
+        )
+        subprocess.run(
+            ['git', '-C', tmp_dir, 'config', 'user.name', 'Liaoran Bot'],
+            capture_output=True, timeout=5,
+        )
+        subprocess.run(
+            ['git', '-C', tmp_dir, 'add', '.'],
+            capture_output=True, timeout=5,
+        )
+        status = subprocess.run(
+            ['git', '-C', tmp_dir, 'status', '--porcelain'],
+            capture_output=True, text=True, timeout=5,
+        )
+        if status.stdout.strip():
+            commit = subprocess.run(
+                ['git', '-C', tmp_dir, 'commit', '-m',
+                 f'auto: assign trial code {available_code}'],
+                capture_output=True, text=True, timeout=10,
+            )
+            if commit.returncode != 0:
+                return False, '', '标记试用码失败'
+            push = subprocess.run(
+                ['git', '-C', tmp_dir, 'push', 'origin', 'activation'],
+                capture_output=True, text=True, timeout=15,
+            )
+            if push.returncode != 0:
+                return False, '', '同步激活服务器失败'
+
+        # 本地激活
+        success, msg = _do_activate(
+            available_code,
+            '试用激活（自动分配）',
+            fingerprint,
+            False,
+            'trial',
+        )
+        if success:
+            return True, available_code, f'试用码 {available_code} 已激活，有效期 {TRIAL_DAYS} 天'
+        return False, available_code, msg
+
+    except Exception as e:
+        return False, '', f'自动分配试用码失败: {type(e).__name__}'
+    finally:
+        if tmp_dir:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def check_trial_expired() -> tuple:
     """检查试用是否过期，返回 (expired, message)"""
     info = _get_local_activation_info()

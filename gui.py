@@ -67,10 +67,9 @@ def run_gui():
 
         splash = SplashScreen()
         splash.show()
+        app.processEvents()  # 强制立即渲染 splash，避免延迟
 
-        # 用 QTimer 延迟执行初始化，让 splash 先渲染出来
-        from PyQt6.QtCore import QTimer
-        QTimer.singleShot(50, lambda: _init_and_run(app, splash))
+        _init_and_run(app, splash)
 
         sys.exit(app.exec())
 
@@ -358,10 +357,10 @@ def _init_and_run(app, splash):
                     """)
                     layout = QVBoxLayout(dialog)
 
-                    info_label = QLabel('请输入激活码（5位大写字母+数字，或试用码 #0000）')
+                    info_label = QLabel('请输入正式激活码（5位大写字母+数字），或点击"试用30天"自动获取试用码')
                     layout.addWidget(info_label)
                     code_input = QLineEdit()
-                    code_input.setPlaceholderText('5位激活码（大写字母+数字）或试用码 #0000')
+                    code_input.setPlaceholderText('5位正式激活码（大写字母+数字）')
                     code_input.setMaxLength(5)
                     layout.addWidget(code_input)
 
@@ -377,14 +376,23 @@ def _init_and_run(app, splash):
                     progress_bar.hide()
                     layout.addWidget(progress_bar)
 
+                    # 主按钮行：激活 + 试用
                     btn_row = QHBoxLayout()
                     activate_btn = QPushButton('激活')
+                    activate_btn.setStyleSheet('background-color: #89b4fa; color: #1e1e2e; border: none; border-radius: 6px; padding: 10px 20px; font-size: 14px; font-weight: bold;')
+                    trial_btn = QPushButton('试用30天')
+                    trial_btn.setStyleSheet('background-color: #a6e3a1; color: #1e1e2e; border: none; border-radius: 6px; padding: 10px 20px; font-size: 14px; font-weight: bold;')
+                    btn_row.addWidget(activate_btn)
+                    btn_row.addWidget(trial_btn)
+                    layout.addLayout(btn_row)
+
+                    # 辅助按钮行
+                    btn_row2 = QHBoxLayout()
                     reactivate_btn = QPushButton('我已激活过')
                     cancel_btn = QPushButton('退出')
-                    btn_row.addWidget(activate_btn)
-                    btn_row.addWidget(reactivate_btn)
-                    btn_row.addWidget(cancel_btn)
-                    layout.addLayout(btn_row)
+                    btn_row2.addWidget(reactivate_btn)
+                    btn_row2.addWidget(cancel_btn)
+                    layout.addLayout(btn_row2)
 
                     result = {'action': None}
                     worker = [None]  # 用列表包裹以便在嵌套函数中修改
@@ -411,11 +419,13 @@ def _init_and_run(app, splash):
                     def on_result_ready(success, msg):
                         progress_bar.hide()
                         activate_btn.setEnabled(True)
+                        trial_btn.setEnabled(True)
                         reactivate_btn.setEnabled(True)
                         cancel_btn.setEnabled(True)
                         status_label.setText('')
                         pulse_state['count'] = 0
                         activate_btn.setText('激活')
+                        trial_btn.setText('试用30天')
                         if success:
                             QMessageBox.information(dialog, '成功', msg)
                             result['action'] = 'activated'
@@ -452,10 +462,66 @@ def _init_and_run(app, splash):
                         w.result_ready.connect(on_result_ready)
                         w.start()
 
+                    def do_trial():
+                        """自动分配试用码并激活"""
+                        _cleanup_old_worker()
+                        progress_bar.show()
+                        activate_btn.setEnabled(False)
+                        trial_btn.setEnabled(False)
+                        reactivate_btn.setEnabled(False)
+                        cancel_btn.setEnabled(False)
+                        status_label.setText('正在分配试用码...')
+                        trial_btn.setText('分配中...')
+
+                        def _on_trial_result(success, trial_code, msg):
+                            progress_bar.hide()
+                            activate_btn.setEnabled(True)
+                            trial_btn.setEnabled(True)
+                            reactivate_btn.setEnabled(True)
+                            cancel_btn.setEnabled(True)
+                            status_label.setText('')
+                            trial_btn.setText('试用30天')
+                            if success:
+                                QMessageBox.information(
+                                    dialog, '试用激活成功',
+                                    f'{msg}\n\n试用期间部分高级功能（如AI评价）可能受限。'
+                                )
+                                result['action'] = 'activated'
+                                dialog.accept()
+                            else:
+                                QMessageBox.warning(dialog, '试用激活失败', msg)
+
+                        def _run_trial():
+                            try:
+                                from utils.activation import auto_assign_trial_code
+                                s, c, m = auto_assign_trial_code()
+                                _on_trial_result(s, c, m)
+                            except Exception as e:
+                                _on_trial_result(False, '', f'试用码分配失败: {type(e).__name__}')
+
+                        # 在后台线程中执行，避免阻塞UI
+                        from PyQt6.QtCore import QThread
+
+                        class TrialWorker(QThread):
+                            result = pyqtSignal(bool, str, str)
+
+                            def run(self):
+                                try:
+                                    from utils.activation import auto_assign_trial_code
+                                    s, c, m = auto_assign_trial_code()
+                                    self.result.emit(s, c, m)
+                                except Exception as e:
+                                    self.result.emit(False, '', f'试用码分配失败: {type(e).__name__}')
+
+                        tw = TrialWorker()
+                        tw.result.connect(_on_trial_result)
+                        tw.start()
+
                     def do_reactivate():
                         _cleanup_old_worker()
                         progress_bar.show()
                         activate_btn.setEnabled(False)
+                        trial_btn.setEnabled(False)
                         reactivate_btn.setEnabled(False)
                         cancel_btn.setEnabled(False)
                         status_label.setText('正在验证...')
@@ -488,6 +554,7 @@ def _init_and_run(app, splash):
                     dialog.keyPressEvent = _dialog_key
 
                     activate_btn.clicked.connect(do_activate)
+                    trial_btn.clicked.connect(do_trial)
                     reactivate_btn.clicked.connect(do_reactivate)
                     cancel_btn.clicked.connect(dialog.reject)
 
