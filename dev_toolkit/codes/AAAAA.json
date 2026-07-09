@@ -1,0 +1,12 @@
+{
+  "code": "AAAAA",
+  "description": "TEST",
+  "created": "2026-07-09T17:38:59.467112",
+  "active": true,
+  "used": false,
+  "used_at": null,
+  "device_fingerprint": null,
+  "device_name": null,
+  "activated_at": null,
+  "type": "regular"
+}
