@@ -24,6 +24,9 @@ beta/
 # 敏感配置
 remote_config.py
 
+# 加密算法（不上云）
+crypto/
+
 # 系统文件
 .DS_Store
 Thumbs.db
