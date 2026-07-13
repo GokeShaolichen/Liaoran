@@ -1051,7 +1051,7 @@ class DevToolkitWindow(QMainWindow):
     # ---- 一键打包 Tab ----
 
     def _create_pack_tab(self):
-        """一键打包 tab"""
+        """一键打包 tab - 压缩 PyInstaller 打包结果"""
         from PyQt6.QtWidgets import (
             QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
             QPushButton, QTextEdit, QMessageBox, QFileDialog
@@ -1072,17 +1072,17 @@ class DevToolkitWindow(QMainWindow):
         info_card = create_card()
         info_layout = QVBoxLayout(info_card)
         info_layout.addWidget(create_label(
-            '一键打包：输入源文件夹路径，自动识别主应用入口和资源文件夹，'
-            '压缩为 Liaoran.zip 并填入版本控制的下载链接区域。',
+            '一键打包：选择 PyInstaller 打包后的输出目录（如 dist/Liaoran），'
+            '自动识别入口 exe 和资源文件夹，压缩为 Liaoran.zip 并填入版本控制的哈希。',
             size=12, color=TEXT_SECONDARY
         ))
         layout.addWidget(info_card)
 
         # 路径输入行
         path_row = QHBoxLayout()
-        path_row.addWidget(create_label('源文件夹:', size=13))
+        path_row.addWidget(create_label('打包输出目录:', size=13))
         self._pack_source_path = QLineEdit()
-        self._pack_source_path.setPlaceholderText('输入了然项目根目录路径（如 H:\\Liaoran）')
+        self._pack_source_path.setPlaceholderText('PyInstaller 输出目录（如 H:\\Liaoran\\dist\\Liaoran）')
         path_row.addWidget(self._pack_source_path)
         btn_browse = QPushButton('浏览...')
         btn_browse.setFixedWidth(80)
@@ -1104,7 +1104,7 @@ class DevToolkitWindow(QMainWindow):
         layout.addWidget(self._pack_detect_label)
 
         # 检测按钮
-        btn_detect = QPushButton('检测项目结构')
+        btn_detect = QPushButton('检测打包结构')
         btn_detect.setStyleSheet(f'background-color: {BG_CARD}; border: 1px solid {BORDER}; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
         btn_detect.clicked.connect(self._pack_detect_structure)
         layout.addWidget(btn_detect)
@@ -1135,63 +1135,86 @@ class DevToolkitWindow(QMainWindow):
             self._pack_source_path.setText(path)
 
     def _pack_detect_structure(self):
-        """检测项目结构"""
+        """检测 PyInstaller 打包产物结构"""
         import os
         source = self._pack_source_path.text().strip()
         if not source or not os.path.isdir(source):
             self._pack_detect_label.setText('请输入有效的文件夹路径')
             return
 
-        # 检测主入口
-        main_py = os.path.join(source, 'main.py')
-        gui_py = os.path.join(source, 'gui.py')
-
-        # 检测资源文件夹
+        # 检测 PyInstaller 打包产物特征
+        exe_files = []
+        dll_files = []
         resource_dirs = []
-        for name in ['assets', 'resources', 'icons', 'data', 'templates', 'config']:
-            if os.path.isdir(os.path.join(source, name)):
-                resource_dirs.append(name)
+        py_files = []  # 可能有 .py 数据文件
 
-        # 检测包目录
-        pkg_dirs = []
-        for name in ['utils', 'ui', 'ai', 'charts', 'data', 'updater', 'dev_toolkit', 'crypto']:
-            if os.path.isdir(os.path.join(source, name)):
-                pkg_dirs.append(name)
+        for fname in os.listdir(source):
+            fpath = os.path.join(source, fname)
+            lower = fname.lower()
+            if lower.endswith('.exe'):
+                exe_files.append(fname)
+            elif lower.endswith('.dll') or lower.endswith('.so') or lower.endswith('.dylib'):
+                dll_files.append(fname)
+            elif lower.endswith('.pyd') or lower.endswith('.py'):
+                py_files.append(fname)
+            elif os.path.isdir(fpath):
+                # 检测常见资源/依赖目录
+                if fname in ('_internal', 'assets', 'resources', 'icons', 'data',
+                             'templates', 'config', 'crypto', 'utils', 'ui', 'ai',
+                             'charts', 'updater'):
+                    resource_dirs.append(fname)
+                else:
+                    # 统计子文件数
+                    sub_count = sum(1 for _ in os.listdir(fpath) if os.path.isfile(os.path.join(fpath, _)))
+                    if sub_count > 0:
+                        resource_dirs.append(f'{fname}/ ({sub_count}个文件)')
 
         msg_parts = []
-        if os.path.isfile(gui_py):
-            msg_parts.append('GUI入口: gui.py')
-        if os.path.isfile(main_py):
-            msg_parts.append('CLI入口: main.py')
+        if exe_files:
+            exe_info = ', '.join(exe_files[:3])
+            if len(exe_files) > 3:
+                exe_info += f' 等{len(exe_files)}个'
+            msg_parts.append(f'可执行文件: {exe_info}')
+        if dll_files:
+            msg_parts.append(f'动态库: {len(dll_files)}个')
+        if py_files:
+            msg_parts.append(f'Python模块: {len(py_files)}个')
         if resource_dirs:
-            msg_parts.append(f'资源目录: {", ".join(resource_dirs)}')
-        if pkg_dirs:
-            msg_parts.append(f'包目录: {", ".join(pkg_dirs[:5])}{"..." if len(pkg_dirs) > 5 else ""}')
+            shown = resource_dirs[:5]
+            msg_parts.append(f'资源目录: {", ".join(shown)}{"..." if len(resource_dirs) > 5 else ""}')
 
-        self._pack_detect_label.setText('; '.join(msg_parts) if msg_parts else '未检测到项目结构')
+        # 估算大小
+        total_size = sum(
+            os.path.getsize(os.path.join(dp, f))
+            for dp, dn, fn in os.walk(source)
+            for f in fn
+        )
+        msg_parts.append(f'预估大小: {total_size / 1024 / 1024:.1f} MB')
+
+        self._pack_detect_label.setText('; '.join(msg_parts) if msg_parts else '未检测到打包产物')
 
     def _pack_and_fill(self):
-        """压缩并填入版本控制"""
+        """压缩 PyInstaller 打包输出目录并填入版本控制"""
         import os
         import zipfile
         import hashlib
-        import tempfile
         from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
         source = self._pack_source_path.text().strip()
         if not source or not os.path.isdir(source):
-            QMessageBox.warning(self, '错误', '请输入有效的文件夹路径')
+            QMessageBox.warning(self, '错误', '请输入有效的打包输出目录路径')
             return
 
         root_name = self._pack_root_name.text().strip() or 'Liaoran'
-        self._pack_log.append(f'[{self._now()}] 开始压缩...')
-        self._pack_log.append(f'源目录: {source}')
-        self._pack_log.append(f'根目录名: {root_name}')
+        self._pack_log.append(f'[{self._now()}] 开始压缩 PyInstaller 打包结果...')
+        self._pack_log.append(f'打包输出目录: {source}')
+        self._pack_log.append(f'压缩根目录名: {root_name}')
 
-        # 排除列表
+        # 排除列表（PyInstaller 打包产物不需要排除 .git 等源码目录）
         excludes = {'.git', '__pycache__', '.venv', 'venv', '.idea', '.vscode',
-                     '.liaoran_data', '*.pyc', '.activation', '.encryption_key',
-                     'node_modules', '.DS_Store', 'Thumbs.db'}
+                     'node_modules', '.DS_Store', 'Thumbs.db',
+                     # PyInstaller 调试产物
+                     'build', 'spec', '__pycache__'}
 
         # 选择保存位置
         save_path, _ = QFileDialog.getSaveFileName(
@@ -1203,24 +1226,28 @@ class DevToolkitWindow(QMainWindow):
             self._pack_log.append(f'[{self._now()}] 已取消')
             return
 
-        # 压缩
+        # 压缩整个打包输出目录
         sha256 = hashlib.sha256()
         total_size = 0
+        file_count = 0
         try:
             with zipfile.ZipFile(save_path, 'w', zipfile.ZIP_DEFLATED) as zf:
                 for dirpath, dirnames, filenames in os.walk(source):
                     # 过滤排除目录
                     dirnames[:] = [d for d in dirnames if d not in excludes and not d.startswith('.')]
                     for fname in filenames:
-                        # 过滤排除文件
                         if fname.endswith('.pyc') or fname.startswith('.'):
                             continue
                         full_path = os.path.join(dirpath, fname)
-                        # 计算相对路径（从源目录到 root_name/...）
+                        if not os.path.isfile(full_path):
+                            continue
+                        # 相对路径：从 source 的父目录开始，使得压缩包内为 Liaoran/...
                         rel_path = os.path.relpath(full_path, os.path.dirname(source))
                         arc_name = os.path.join(root_name, rel_path)
                         zf.write(full_path, arc_name)
-                        total_size += os.path.getsize(full_path)
+                        file_count += 1
+                        fsize = os.path.getsize(full_path)
+                        total_size += fsize
                         # 更新哈希
                         with open(full_path, 'rb') as f:
                             for chunk in iter(lambda: f.read(65536), b''):
@@ -1230,6 +1257,7 @@ class DevToolkitWindow(QMainWindow):
             size_mb = total_size / 1024 / 1024
 
             self._pack_log.append(f'[{self._now()}] 压缩完成')
+            self._pack_log.append(f'文件数量: {file_count} 个')
             self._pack_log.append(f'文件大小: {size_mb:.1f} MB')
             self._pack_log.append(f'SHA-256: {file_hash[:32]}...')
             self._pack_log.append(f'保存路径: {save_path}')
@@ -1239,8 +1267,13 @@ class DevToolkitWindow(QMainWindow):
                 self._vc_hash_input.setText(file_hash)
                 self._pack_log.append(f'[{self._now()}] 已自动填入版本控制哈希')
 
+            # 检查是否需要分卷
+            if size_mb > 50:
+                self._pack_log.append(f'[{self._now()}] ⚠ 文件超过 50MB，建议使用分卷上传')
+
             QMessageBox.information(self, '压缩完成',
                 f'压缩包已保存\n\n'
+                f'文件数量: {file_count} 个\n'
                 f'文件大小: {size_mb:.1f} MB\n'
                 f'SHA-256: {file_hash[:16]}...\n\n'
                 f'请通过版本控制的"选择文件"上传到 GitCode。')
