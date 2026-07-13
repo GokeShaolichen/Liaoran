@@ -101,7 +101,7 @@ class AccountScreen(QWidget):
     def _show_login_form(self):
         """显示登录/注册表单"""
         card = create_card()
-        form_layout = QVBoxLayout(card)
+        form_layout = card.layout()
         form_layout.setSpacing(SPACING_MD)
 
         # 提示
@@ -163,7 +163,7 @@ class AccountScreen(QWidget):
 
         # 用户信息卡
         info_card = create_card()
-        info_layout = QVBoxLayout(info_card)
+        info_layout = info_card.layout()
         info_layout.setSpacing(SPACING_SM)
 
         # 用户名和显示名
@@ -186,7 +186,7 @@ class AccountScreen(QWidget):
 
         # 功能菜单
         menu_card = create_card()
-        menu_layout = QVBoxLayout(menu_card)
+        menu_layout = menu_card.layout()
         menu_layout.setSpacing(0)
 
         menu_items = [

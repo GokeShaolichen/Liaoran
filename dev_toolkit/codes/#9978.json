@@ -1,0 +1,15 @@
+{
+  "code": "#9978",
+  "description": "30天试用",
+  "created": "2026-07-13T21:10:38.304652",
+  "active": true,
+  "used": false,
+  "used_at": null,
+  "device_fingerprint": null,
+  "device_name": null,
+  "activated_at": null,
+  "type": "trial",
+  "trial_days": 30,
+  "expires_at": null,
+  "renewed_at": null
+}

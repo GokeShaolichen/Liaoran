@@ -287,6 +287,8 @@ def _init_and_run(app, splash):
                     self.result_ready.emit(success, msg)
                 except Exception as e:
                     self.result_ready.emit(False, f'验证出错: {e}')
+                finally:
+                    self.quit()
 
         def _check_activation():
             """

@@ -592,15 +592,11 @@ class DevToolkitWindow(QMainWindow):
         version_tab = self._create_version_control_tab()
         tabs.addTab(version_tab, '版本控制')
 
-        # Tab 3: 一键打包
-        pack_tab = self._create_pack_tab()
-        tabs.addTab(pack_tab, '一键打包')
-
-        # Tab 4: 账户与数据
+        # Tab 3: 账户与数据
         account_tab = self._create_account_tab()
         tabs.addTab(account_tab, '账户与数据')
 
-        # Tab 5: 日志仓库
+        # Tab 4: 日志仓库
         log_tab = self._create_log_tab()
         tabs.addTab(log_tab, '日志仓库')
 
@@ -611,152 +607,123 @@ class DevToolkitWindow(QMainWindow):
     def _create_version_control_tab(self):
         from PyQt6.QtWidgets import (
             QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-            QPushButton, QTextEdit, QComboBox, QMessageBox
+            QPushButton, QTextEdit, QComboBox, QMessageBox, QFormLayout
         )
-        from PyQt6.QtCore import Qt
+        from utils.font_helpers import (
+            BG_CARD, ACCENT, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
+            BORDER, RADIUS_MD, get_font,
+            create_chinese_label as create_label, create_card,
+        )
+        import os
+        import hashlib
 
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        layout.setSpacing(16)
-        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(12)
+        layout.setContentsMargins(24, 16, 24, 16)
 
-        # ---- 区域标题：当前版本信息 ----
-        layout.addWidget(create_section_header('当前版本信息'))
+        # 说明
+        layout.addWidget(create_label(
+            '版本控制：配置版本信息、打包上传更新包。',
+            size=12, color=TEXT_MUTED
+        ))
 
-        # 版本号
-        version_card = create_card(orientation='horizontal')
-        version_card.layout().addWidget(create_chinese_label('版本号:', size=13, color=TEXT_SECONDARY))
+        # ---- 版本信息卡片 ----
+        version_card = create_card()
+        form = QFormLayout(version_card)
+        form.setSpacing(8)
+        form.setContentsMargins(0, 0, 0, 0)
+
         self._vc_version_input = QLineEdit(config.VERSION)
-        self._vc_version_input.setPlaceholderText('如 1.2.3')
-        version_card.layout().addWidget(self._vc_version_input, 1)
-        layout.addWidget(version_card)
+        form.addRow('版本号:', self._vc_version_input)
 
-        # 发布状态
-        status_card = create_card(orientation='horizontal')
-        status_card.layout().addWidget(create_chinese_label('发布状态:', size=13, color=TEXT_SECONDARY))
         self._vc_status_combo = QComboBox()
-        self._vc_status_combo.addItems(['release (正式版)', 'beta (测试版)', 'deprecated (下架)', 'disabled (停用)'])
-        self._vc_status_combo.setStyleSheet(f"""
-            QComboBox {{
-                background-color: {BG_SECONDARY};
-                color: {TEXT_PRIMARY};
-                border: 1px solid {BORDER};
-                border-radius: {RADIUS_SM}px;
-                padding: 4px 8px;
-            }}
-        """)
-        status_card.layout().addWidget(self._vc_status_combo, 1)
-        layout.addWidget(status_card)
+        self._vc_status_combo.addItems(['release', 'beta', 'deprecated', 'disabled'])
+        form.addRow('状态:', self._vc_status_combo)
 
-        # 下载链接
-        download_card = create_card(orientation='horizontal')
-        download_card.layout().addWidget(create_chinese_label('下载链接:', size=13, color=TEXT_SECONDARY))
+        download_row = QHBoxLayout()
         self._vc_download_url = QLineEdit()
-        self._vc_download_url.setPlaceholderText('更新包下载链接 (zip文件)')
-        download_card.layout().addWidget(self._vc_download_url, 1)
-        self._btn_select_zip = create_chinese_button('选择文件', font_size=12, height=30)
-        self._btn_select_zip.setFixedWidth(90)
+        self._vc_download_url.setPlaceholderText('下载链接（或选择zip文件自动上传）')
+        self._btn_select_zip = QPushButton('选择zip')
+        self._btn_select_zip.setFixedWidth(80)
         self._btn_select_zip.clicked.connect(self._vc_select_zip)
-        download_card.layout().addWidget(self._btn_select_zip)
-        layout.addWidget(download_card)
+        download_row.addWidget(self._vc_download_url)
+        download_row.addWidget(self._btn_select_zip)
+        form.addRow('下载链接:', download_row)
 
-        # 备用链接
-        backup_card = create_card(orientation='horizontal')
-        backup_card.layout().addWidget(create_chinese_label('备用链接:', size=13, color=TEXT_SECONDARY))
         self._vc_backup_url = QLineEdit()
         self._vc_backup_url.setPlaceholderText('备用下载链接')
-        backup_card.layout().addWidget(self._vc_backup_url, 1)
-        layout.addWidget(backup_card)
+        form.addRow('备用链接:', self._vc_backup_url)
 
-        # 更新说明
-        notes_card = create_card()
-        notes_card.layout().addWidget(create_chinese_label('更新说明:', size=13, color=TEXT_SECONDARY))
         self._vc_release_notes = QTextEdit()
-        self._vc_release_notes.setPlaceholderText('本次更新内容...')
-        self._vc_release_notes.setMaximumHeight(100)
-        self._vc_release_notes.setStyleSheet(f"""
-            QTextEdit {{
-                background-color: {BG_SECONDARY};
-                color: {TEXT_PRIMARY};
-                border: 1px solid {BORDER};
-                border-radius: {RADIUS_SM}px;
-                padding: 6px;
-            }}
-        """)
-        notes_card.layout().addWidget(self._vc_release_notes)
-        layout.addWidget(notes_card)
+        self._vc_release_notes.setPlaceholderText('更新说明...')
+        self._vc_release_notes.setMaximumHeight(80)
+        form.addRow('更新说明:', self._vc_release_notes)
 
-        # 强制更新 + 最低版本
-        force_card = create_card(orientation='horizontal')
-        force_card.layout().addWidget(create_chinese_label('强制更新:', size=13, color=TEXT_SECONDARY))
         self._vc_force_update = QComboBox()
         self._vc_force_update.addItems(['否', '是'])
-        self._vc_force_update.setStyleSheet(f"""
-            QComboBox {{
-                background-color: {BG_SECONDARY};
-                color: {TEXT_PRIMARY};
-                border: 1px solid {BORDER};
-                border-radius: {RADIUS_SM}px;
-                padding: 4px 8px;
-            }}
-        """)
-        force_card.layout().addWidget(self._vc_force_update)
-        force_card.layout().addWidget(create_chinese_label('最低版本:', size=13, color=TEXT_SECONDARY))
+        form.addRow('强制更新:', self._vc_force_update)
+
         self._vc_min_version = QLineEdit('0.0.0')
-        self._vc_min_version.setPlaceholderText('最低支持的旧版本号')
-        force_card.layout().addWidget(self._vc_min_version, 1)
-        layout.addWidget(force_card)
+        form.addRow('最低版本:', self._vc_min_version)
 
-        # SHA-256
-        hash_card = create_card(orientation='horizontal')
-        hash_card.layout().addWidget(create_chinese_label('SHA-256:', size=13, color=TEXT_SECONDARY))
         self._vc_hash_input = QLineEdit()
-        self._vc_hash_input.setPlaceholderText('SHA-256 哈希值 (选填)')
-        hash_card.layout().addWidget(self._vc_hash_input, 1)
-        layout.addWidget(hash_card)
+        self._vc_hash_input.setPlaceholderText('SHA-256（打包后自动生成）')
+        form.addRow('SHA-256:', self._vc_hash_input)
 
-        # ---- 按钮区域 ----
-        btn_card = create_card(orientation='horizontal')
-        btn_card.layout().setSpacing(12)
+        layout.addWidget(version_card)
 
-        load_btn = create_chinese_button('加载当前配置', font_size=12, height=34)
+        # ---- 操作按钮行 ----
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+
+        load_btn = QPushButton('加载配置')
         load_btn.clicked.connect(self._vc_load_config)
-        btn_card.layout().addWidget(load_btn)
+        btn_row.addWidget(load_btn)
 
-        save_btn = create_chinese_button('保存并发布', bg_color='#2196F3', font_size=12, height=34)
+        save_btn = QPushButton('保存')
+        save_btn.setStyleSheet(f'background-color: {BG_CARD}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER}; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
         save_btn.clicked.connect(self._vc_save_and_publish)
-        btn_card.layout().addWidget(save_btn)
+        btn_row.addWidget(save_btn)
 
-        self._btn_push_vc = create_chinese_button('推送到远程', bg_color=SUCCESS, font_size=12, height=34)
-        self._btn_push_vc.clicked.connect(self._vc_push_remote)
-        btn_card.layout().addWidget(self._btn_push_vc)
+        push_btn = QPushButton('推送到远程')
+        push_btn.setStyleSheet(f'background-color: {ACCENT}; color: white; border: none; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
+        push_btn.clicked.connect(self._vc_push_remote)
+        btn_row.addWidget(push_btn)
 
-        btn_card.layout().addStretch()
-        layout.addWidget(btn_card)
+        btn_row.addStretch()
+        layout.addLayout(btn_row)
 
-        # ---- 状态说明卡片 ----
-        desc_card = create_card(bg_color=BG_SECONDARY)
-        desc_label = create_chinese_label(
-            '版本状态说明：\n'
-            '• release (正式版) - 正式发布的稳定版本，支持自动更新\n'
-            '• beta (测试版) - 测试版本，用户可选择是否更新\n'
-            '• deprecated (下架) - 不再支持的旧版本，提示用户更新\n'
-            '• disabled (停用) - 强制更新的版本，使用该版本的用户必须更新',
-            size=11, color=TEXT_MUTED
-        )
-        desc_label.setWordWrap(True)
-        desc_card.layout().addWidget(desc_label)
-        layout.addWidget(desc_card)
+        # ---- 打包区域 ----
+        pack_row = QHBoxLayout()
+        pack_row.setSpacing(8)
 
-        # ---- 打包按钮区域 ----
-        pack_card = create_card(orientation='horizontal')
-        self._btn_auto_py2exe = create_chinese_button(
-            '一键启动 auto-py-to-exe', bg_color=ACCENT_LIGHT, font_size=13, height=36
-        )
-        self._btn_auto_py2exe.clicked.connect(self._vc_launch_auto_py2exe)
-        pack_card.layout().addWidget(self._btn_auto_py2exe)
-        pack_card.layout().addStretch()
-        layout.addWidget(pack_card)
+        self._pack_source_path = QLineEdit()
+        self._pack_source_path.setPlaceholderText('PyInstaller 打包输出目录（如 dist\\Liaoran）')
+        pack_row.addWidget(self._pack_source_path)
+
+        btn_browse = QPushButton('浏览')
+        btn_browse.setFixedWidth(60)
+        btn_browse.clicked.connect(self._pack_browse_folder)
+        pack_row.addWidget(btn_browse)
+
+        btn_pack = QPushButton('压缩')
+        btn_pack.setStyleSheet(f'background-color: #fab387; color: #1e1e2e; border: none; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
+        btn_pack.clicked.connect(self._pack_and_fill)
+        pack_row.addWidget(btn_pack)
+
+        btn_auto = QPushButton('启动 auto-py-to-exe')
+        btn_auto.setStyleSheet(f'background-color: #FF6B6B; color: white; border: none; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
+        btn_auto.clicked.connect(self._vc_launch_auto_py2exe)
+        pack_row.addWidget(btn_auto)
+
+        layout.addLayout(pack_row)
+
+        # ---- 打包日志 ----
+        self._pack_log = QTextEdit()
+        self._pack_log.setReadOnly(True)
+        self._pack_log.setMaximumHeight(80)
+        layout.addWidget(self._pack_log)
 
         layout.addStretch()
 
@@ -1107,85 +1074,6 @@ class DevToolkitWindow(QMainWindow):
         except Exception as e:
             QMessageBox.critical(self, '启动失败', f'启动 auto-py-to-exe 失败: {type(e).__name__}')
 
-    # ---- 一键打包 Tab ----
-
-    def _create_pack_tab(self):
-        """一键打包 tab - 压缩 PyInstaller 打包结果"""
-        from PyQt6.QtWidgets import (
-            QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-            QPushButton, QTextEdit, QMessageBox, QFileDialog
-        )
-        from utils.font_helpers import (
-            BG_CARD, ACCENT, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
-            BORDER, RADIUS_MD, create_chinese_label as create_label,
-            create_card, create_section_header,
-        )
-        import zipfile
-        import hashlib
-
-        tab = QWidget()
-        layout = QVBoxLayout(tab)
-        layout.setSpacing(16)
-
-        # 说明卡片
-        info_card = create_card()
-        info_layout = info_card.layout()
-        info_layout.addWidget(create_label(
-            '一键打包：选择 PyInstaller 打包后的输出目录（如 dist/Liaoran），'
-            '自动识别入口 exe 和资源文件夹，压缩为 Liaoran.zip 并填入版本控制的哈希。',
-            size=12, color=TEXT_SECONDARY
-        ))
-        layout.addWidget(info_card)
-
-        # 路径输入行
-        path_row = QHBoxLayout()
-        path_row.addWidget(create_label('打包输出目录:', size=13))
-        self._pack_source_path = QLineEdit()
-        self._pack_source_path.setPlaceholderText('PyInstaller 输出目录（如 H:\\Liaoran\\dist\\Liaoran）')
-        path_row.addWidget(self._pack_source_path)
-        btn_browse = QPushButton('浏览...')
-        btn_browse.setFixedWidth(80)
-        btn_browse.clicked.connect(lambda: self._pack_browse_folder())
-        path_row.addWidget(btn_browse)
-        layout.addLayout(path_row)
-
-        # 外层文件夹名
-        name_row = QHBoxLayout()
-        name_row.addWidget(create_label('压缩根目录名:', size=13))
-        self._pack_root_name = QLineEdit('Liaoran')
-        self._pack_root_name.setMaximumWidth(200)
-        name_row.addWidget(self._pack_root_name)
-        name_row.addStretch()
-        layout.addLayout(name_row)
-
-        # 自动检测结果
-        self._pack_detect_label = create_label('', size=12, color=TEXT_MUTED)
-        layout.addWidget(self._pack_detect_label)
-
-        # 检测按钮
-        btn_detect = QPushButton('检测打包结构')
-        btn_detect.setStyleSheet(f'background-color: {BG_CARD}; border: 1px solid {BORDER}; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
-        btn_detect.clicked.connect(self._pack_detect_structure)
-        layout.addWidget(btn_detect)
-
-        # 进度/日志区域
-        self._pack_log = QTextEdit()
-        self._pack_log.setReadOnly(True)
-        self._pack_log.setMaximumHeight(150)
-        layout.addWidget(self._pack_log)
-
-        # 按钮行
-        btn_row = QHBoxLayout()
-        btn_pack = QPushButton('压缩并填入版本控制')
-        btn_pack.setStyleSheet(f'background-color: {ACCENT}; color: white; border: none; border-radius: {RADIUS_MD}px; padding: 10px 24px; font-size: 14px; font-weight: bold;')
-        btn_pack.clicked.connect(self._pack_and_fill)
-        btn_row.addWidget(btn_pack)
-        btn_row.addStretch()
-        layout.addLayout(btn_row)
-
-        layout.addStretch()
-        return tab
-
     def _pack_browse_folder(self):
         """浏览选择文件夹"""
         from PyQt6.QtWidgets import QFileDialog
@@ -1198,7 +1086,7 @@ class DevToolkitWindow(QMainWindow):
         import os
         source = self._pack_source_path.text().strip()
         if not source or not os.path.isdir(source):
-            self._pack_detect_label.setText('请输入有效的文件夹路径')
+            self._pack_log.append('[错误] 请输入有效的文件夹路径')
             return
 
         # 检测 PyInstaller 打包产物特征
@@ -1250,7 +1138,7 @@ class DevToolkitWindow(QMainWindow):
         )
         msg_parts.append(f'预估大小: {total_size / 1024 / 1024:.1f} MB')
 
-        self._pack_detect_label.setText('; '.join(msg_parts) if msg_parts else '未检测到打包产物')
+        self._pack_log.append('; '.join(msg_parts) if msg_parts else '未检测到打包产物')
 
     def _pack_and_fill(self):
         """压缩 PyInstaller 打包输出目录并填入版本控制"""
@@ -1264,7 +1152,11 @@ class DevToolkitWindow(QMainWindow):
             QMessageBox.warning(self, '错误', '请输入有效的打包输出目录路径')
             return
 
-        root_name = self._pack_root_name.text().strip() or 'Liaoran'
+        root_name = getattr(self, '_pack_root_name', None)
+        if root_name is not None:
+            root_name = root_name.text().strip() or 'Liaoran'
+        else:
+            root_name = 'Liaoran'
         self._pack_log.append(f'[{self._now()}] 开始压缩 PyInstaller 打包结果...')
         self._pack_log.append(f'打包输出目录: {source}')
         self._pack_log.append(f'压缩根目录名: {root_name}')
