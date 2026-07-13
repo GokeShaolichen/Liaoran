@@ -412,6 +412,16 @@ def _init_and_run(app, splash):
 
                     result = {'action': None}
                     worker = [None]  # 用列表包裹以便在嵌套函数中修改
+
+                    def _wait_worker_finished():
+                        """等待 worker 线程安全结束，防止 QThread Destroyed 警告"""
+                        if worker[0] is not None:
+                            try:
+                                if worker[0].isRunning():
+                                    worker[0].quit()
+                                    worker[0].wait(3000)
+                            except Exception:
+                                pass
                     pulse_state = {'count': 0, 'timer': None}  # 脉冲动画状态
 
                     def _pulse():
@@ -440,6 +450,7 @@ def _init_and_run(app, splash):
                         activate_btn.setText('激活')
                         trial_btn.setText('试用30天')
                         if success:
+                            _wait_worker_finished()
                             QMessageBox.information(dialog, '成功', msg)
                             result['action'] = 'activated'
                             dialog.accept()
@@ -495,6 +506,7 @@ def _init_and_run(app, splash):
                             status_label.setText('')
                             trial_btn.setText('试用30天')
                             if success:
+                                _wait_worker_finished()
                                 QMessageBox.information(
                                     dialog, '试用激活成功',
                                     f'{msg}\n\n试用期间部分高级功能（如AI评价）可能受限。'
@@ -571,6 +583,9 @@ def _init_and_run(app, splash):
                     trial_btn.clicked.connect(do_trial)
                     reactivate_btn.clicked.connect(do_reactivate)
                     cancel_btn.clicked.connect(dialog.reject)
+
+                    # 对话框关闭时清理线程
+                    dialog.finished.connect(_wait_worker_finished)
 
                     dialog.exec()
 
