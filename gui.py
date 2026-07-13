@@ -198,6 +198,7 @@ def _init_and_run(app, splash):
         from ui.developer_tools import DeveloperToolsScreen
         from ui.recycle_bin_screen import DeveloperDataCenterScreen
         from ui.data_management_screen import DataManagementScreen
+        from ui.account_screen import AccountScreen
 
         from PyQt6.QtWidgets import (QInputDialog, QLineEdit, QMessageBox,
                                      QDialog, QVBoxLayout, QHBoxLayout,
@@ -216,6 +217,7 @@ def _init_and_run(app, splash):
         dev_screen = DeveloperToolsScreen()
         data_center_screen = DeveloperDataCenterScreen()
         data_management_screen = DataManagementScreen()
+        account_screen = AccountScreen()
 
         stacked.addWidget(main_screen)             # index 0
         stacked.addWidget(workflow_screen)         # index 1
@@ -223,6 +225,7 @@ def _init_and_run(app, splash):
         stacked.addWidget(dev_screen)              # index 3
         stacked.addWidget(data_center_screen)      # index 4
         stacked.addWidget(data_management_screen)  # index 5
+        stacked.addWidget(account_screen)          # index 6
 
         # 当前角色
         current_role = ['']
@@ -235,7 +238,7 @@ def _init_and_run(app, splash):
 
         # 窗口标题动态更新
         def _update_title(index):
-            titles = ['主页', '工作流', '系统设置', '开发者工具', '数据中心', '数据管理']
+            titles = ['主页', '工作流', '系统设置', '开发者工具', '数据中心', '数据管理', '账户管理']
             title = titles[index] if index < len(titles) else ''
             window.setWindowTitle(f"了然 v{config.VERSION} - {title}" if title else f"了然 v{config.VERSION}")
 
@@ -635,11 +638,16 @@ def _init_and_run(app, splash):
             data_management_screen.set_role(current_role[0])
             stacked.setCurrentIndex(5)
 
+        def go_account():
+            account_screen.on_enter()
+            stacked.setCurrentIndex(6)
+
         main_screen.navigate_to_workflow.connect(go_workflow)
         main_screen.navigate_to_settings.connect(go_settings)
         main_screen.navigate_to_developer.connect(go_developer)
         main_screen.navigate_to_data_management.connect(go_data_management)
         main_screen.navigate_to_recycle_bin.connect(go_data_center)
+        main_screen.navigate_to_account.connect(go_account)
 
         # 子页面返回信号 -> 回到主界面
         workflow_screen.go_back.connect(lambda: stacked.setCurrentIndex(0))
@@ -647,6 +655,7 @@ def _init_and_run(app, splash):
         dev_screen.go_back.connect(lambda: stacked.setCurrentIndex(0))
         data_center_screen.go_back.connect(lambda: stacked.setCurrentIndex(0))
         data_management_screen.go_back.connect(lambda: stacked.setCurrentIndex(0))
+        account_screen.go_back.connect(lambda: stacked.setCurrentIndex(0))
 
         # 设置窗口图标
         icon_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', 'icon.ico')

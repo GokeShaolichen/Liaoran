@@ -112,6 +112,7 @@ class MainScreen(QWidget):
     navigate_to_developer = pyqtSignal(str)
     navigate_to_data_management = pyqtSignal()
     navigate_to_recycle_bin = pyqtSignal()
+    navigate_to_account = pyqtSignal()
     logout = pyqtSignal()
 
     def __init__(self, parent=None):
@@ -285,6 +286,16 @@ class MainScreen(QWidget):
         )
         manual_btn.clicked.connect(self._show_user_manual)
         bottom_layout.addWidget(manual_btn)
+
+        # 登录/注册按钮
+        self._login_btn = QPushButton('\u767b\u5f55 / \u6ce8\u518c')
+        self._login_btn.setFixedHeight(28)
+        self._login_btn.setStyleSheet(
+            f'color: {ACCENT}; border: 1px solid {ACCENT}; border-radius: {RADIUS_SM}px; '
+            f'padding: 2px 12px; font-size: 12px;'
+        )
+        self._login_btn.clicked.connect(self._on_login_clicked)
+        bottom_layout.addWidget(self._login_btn)
 
         root_layout.addWidget(self.bottom_bar)
 
@@ -505,6 +516,10 @@ class MainScreen(QWidget):
             )
         # 更新试用/激活状态显示
         self._update_trial_display()
+
+    def _on_login_clicked(self):
+        """点击登录/注册按钮"""
+        self.navigate_to_account.emit()
 
     def _on_logout_clicked(self):
         """退出登录（已禁用，按钮已隐藏）"""
