@@ -608,13 +608,15 @@ def _init_and_run(app, splash):
             """启动时异步检查更新"""
             try:
                 from updater.gui_integration import check_update_on_startup
-                check_update_on_startup(
+                checker = check_update_on_startup(
                     parent_widget=window,
                     current_version=config.VERSION,
                     version_urls=VERSION_URLS,
                     app_name='Liaoran',
                     display_name='了然成绩分析系统',
                 )
+                if checker is not None:
+                    window._update_checker = checker
             except Exception as e:
                 # 更新检查失败不影响主程序运行
                 pass

@@ -72,6 +72,7 @@ def check_update_on_startup(
 
     checker.check_finished.connect(on_result)
     checker.start()
+    return checker
 
 
 def _show_update_notification(parent, version_info: VersionInfo, current_version: str, app_name: str):

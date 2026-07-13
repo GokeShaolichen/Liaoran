@@ -628,9 +628,9 @@ class DevToolkitWindow(QMainWindow):
             size=12, color=TEXT_MUTED
         ))
 
-        # ---- 版本信息卡片 ----
-        version_card = create_card()
-        form = QFormLayout(version_card)
+        # ---- 版本信息表单 ----
+        version_container = QWidget()
+        form = QFormLayout(version_container)
         form.setSpacing(8)
         form.setContentsMargins(0, 0, 0, 0)
 
@@ -671,7 +671,7 @@ class DevToolkitWindow(QMainWindow):
         self._vc_hash_input.setPlaceholderText('SHA-256（打包后自动生成）')
         form.addRow('SHA-256:', self._vc_hash_input)
 
-        layout.addWidget(version_card)
+        layout.addWidget(version_container)
 
         # ---- 操作按钮行 ----
         btn_row = QHBoxLayout()
