@@ -1,0 +1,228 @@
+# -*- coding: utf-8 -*-
+"""
+三源同步管理器
+
+支持 GitCode / Gitee / GitHub 三平台同步。
+上传时优先 GitCode，失败回退 Gitee -> GitHub。
+下载时按优先级尝试。
+"""
+
+import os
+import json
+import tempfile
+import shutil
+import subprocess
+import logging
+from datetime import datetime
+
+logger = logging.getLogger('Liaoran')
+
+
+def _load_sources():
+    """加载同步源配置"""
+    try:
+        import remote_config as _rc
+        return getattr(_rc, 'SYNC_SOURCES', [])
+    except Exception:
+        # 回退：仅 GitCode
+        return [{
+            'name': 'GitCode',
+            'url_with_token': 'https://awic6688:MEU2VuCKpeBbCgvj3DyRMJGz@gitcode.com/awic6688/Liaoran.git',
+        }]
+
+
+def _git_cmd(cwd, *args, timeout=30):
+    """执行 git 命令，返回 (returncode, stdout, stderr)"""
+    try:
+        result = subprocess.run(
+            ['git'] + list(args),
+            cwd=cwd, capture_output=True, text=True, timeout=timeout
+        )
+        return result.returncode, result.stdout.strip(), result.stderr.strip()
+    except subprocess.TimeoutExpired:
+        return -1, '', 'timeout'
+    except Exception as e:
+        return -1, '', str(e)
+
+
+def sync_push_to_remote(branch, files_dict, commit_message, sources=None, primary_only=False):
+    """
+    推送数据到远程仓库（支持三源）
+    
+    Args:
+        branch: 目标分支名（如 'activation', 'users', 'feedback'）
+        files_dict: {文件路径: 内容字符串}，如 {'codes/AAAAA.json': '{"code":"AAAAA"}'}
+        commit_message: 提交信息
+        sources: 同步源列表（None 则使用默认配置）
+        primary_only: 是否只推送到主源（GitCode）
+    
+    Returns:
+        (success, pushed_sources, errors)
+        success: 是否至少一个源成功
+        pushed_sources: 成功推送的源名称列表
+        errors: {源名称: 错误信息}
+    """
+    if sources is None:
+        sources = _load_sources()
+    
+    if primary_only:
+        sources = sources[:1]
+    
+    pushed = []
+    errors = {}
+    
+    for source in sources:
+        name = source['name']
+        push_url = source.get('url_with_token', '') or source.get('url', '')
+        if not push_url:
+            errors[name] = '未配置推送URL'
+            continue
+        
+        temp_dir = tempfile.mkdtemp(prefix=f'liaoran_sync_{name}_')
+        try:
+            # 克隆指定分支
+            rc, out, err = _git_cmd(temp_dir, 'clone', '--depth', '1',
+                                     '--branch', branch, '--single-branch',
+                                     push_url, temp_dir)
+            if rc != 0:
+                # 分支可能不存在，初始化空仓库
+                _git_cmd(temp_dir, 'init')
+                _git_cmd(temp_dir, 'remote', 'add', 'origin', push_url)
+                _git_cmd(temp_dir, 'checkout', '-b', branch)
+            
+            # 写入文件
+            for file_path, content in files_dict.items():
+                full_path = os.path.join(temp_dir, file_path)
+                os.makedirs(os.path.dirname(full_path), exist_ok=True)
+                with open(full_path, 'w', encoding='utf-8') as f:
+                    f.write(content)
+            
+            # 配置 git 用户
+            _git_cmd(temp_dir, 'config', 'user.name', 'Liaoran Bot')
+            _git_cmd(temp_dir, 'config', 'user.email', 'bot@liaoran.local')
+            
+            # 提交
+            _git_cmd(temp_dir, 'add', '.')
+            rc, out, err = _git_cmd(temp_dir, 'commit', '-m', commit_message)
+            
+            if rc != 0 and 'nothing to commit' not in err and 'nothing to commit' not in out:
+                # 无变更，视为成功
+                pushed.append(name)
+                continue
+            
+            # 推送
+            rc, out, err = _git_cmd(temp_dir, 'push', 'origin',
+                                     f'HEAD:{branch}', timeout=60)
+            if rc != 0:
+                errors[name] = err or out or '推送失败'
+                logger.warning(f'[同步] {name} 推送失败: {err}')
+            else:
+                pushed.append(name)
+                logger.info(f'[同步] {name} 推送成功')
+        
+        except Exception as e:
+            errors[name] = str(e)
+            logger.error(f'[同步] {name} 异常: {e}')
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+    
+    return len(pushed) > 0, pushed, errors
+
+
+def sync_pull_from_remote(branch, file_path, sources=None):
+    """
+    从远程仓库拉取单个文件（按源优先级尝试）
+    
+    Args:
+        branch: 分支名
+        file_path: 文件路径（相对于仓库根，如 'codes/AAAAA.json'）
+        sources: 同步源列表
+    
+    Returns:
+        (success, content, source_name)
+        content: 文件内容字符串或 None
+    """
+    if sources is None:
+        sources = _load_sources()
+    
+    for source in sources:
+        name = source['name']
+        clone_url = source.get('url_with_token', '') or source.get('url', '')
+        if not clone_url:
+            continue
+        
+        temp_dir = tempfile.mkdtemp(prefix=f'liaoran_pull_{name}_')
+        try:
+            rc, out, err = _git_cmd(temp_dir, 'clone', '--depth', '1',
+                                     '--branch', branch, '--single-branch',
+                                     clone_url, temp_dir, timeout=30)
+            if rc != 0:
+                continue
+            
+            target = os.path.join(temp_dir, file_path)
+            if os.path.exists(target):
+                with open(target, 'r', encoding='utf-8') as f:
+                    content = f.read()
+                logger.info(f'[同步] 从 {name} 拉取 {file_path} 成功')
+                return True, content, name
+        except Exception as e:
+            logger.warning(f'[同步] 从 {name} 拉取失败: {e}')
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+    
+    return False, None, ''
+
+
+def sync_pull_all_files(branch, subdir='', sources=None):
+    """
+    从远程仓库拉取分支下某个目录的所有文件
+    
+    Args:
+        branch: 分支名
+        subdir: 子目录（如 'codes', 'users', 'feedback'）
+        sources: 同步源列表
+    
+    Returns:
+        (success, files_dict, source_name)
+        files_dict: {文件名: 内容}
+    """
+    if sources is None:
+        sources = _load_sources()
+    
+    for source in sources:
+        name = source['name']
+        clone_url = source.get('url_with_token', '') or source.get('url', '')
+        if not clone_url:
+            continue
+        
+        temp_dir = tempfile.mkdtemp(prefix=f'liaoran_pullall_{name}_')
+        try:
+            rc, out, err = _git_cmd(temp_dir, 'clone', '--depth', '1',
+                                     '--branch', branch, '--single-branch',
+                                     clone_url, temp_dir, timeout=30)
+            if rc != 0:
+                continue
+            
+            target_dir = os.path.join(temp_dir, subdir) if subdir else temp_dir
+            if not os.path.isdir(target_dir):
+                continue
+            
+            files_dict = {}
+            for fname in os.listdir(target_dir):
+                fpath = os.path.join(target_dir, fname)
+                if os.path.isfile(fpath):
+                    try:
+                        with open(fpath, 'r', encoding='utf-8') as f:
+                            files_dict[fname] = f.read()
+                    except Exception:
+                        pass
+            
+            if files_dict:
+                logger.info(f'[同步] 从 {name} 拉取 {subdir} 目录 {len(files_dict)} 个文件')
+                return True, files_dict, name
+        except Exception as e:
+            logger.warning(f'[同步] 从 {name} 拉取 {subdir} 失败: {e}')
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+    
+    return False, {}, ''

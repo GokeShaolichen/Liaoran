@@ -579,6 +579,18 @@ class DevToolkitWindow(QMainWindow):
         version_tab = self._create_version_control_tab()
         tabs.addTab(version_tab, '版本控制')
 
+        # Tab 3: 一键打包
+        pack_tab = self._create_pack_tab()
+        tabs.addTab(pack_tab, '一键打包')
+
+        # Tab 4: 账户与数据
+        account_tab = self._create_account_tab()
+        tabs.addTab(account_tab, '账户与数据')
+
+        # Tab 5: 日志仓库
+        log_tab = self._create_log_tab()
+        tabs.addTab(log_tab, '日志仓库')
+
         main_layout.addWidget(tabs)
 
     # ---- 版本控制 Tab ----
@@ -1015,6 +1027,248 @@ class DevToolkitWindow(QMainWindow):
                 '提示：打包完成后，请将生成的 zip 包通过"选择文件"上传到 GitCode。')
         except Exception as e:
             QMessageBox.critical(self, '启动失败', f'启动 auto-py-to-exe 失败: {type(e).__name__}')
+
+    # ---- 一键打包 Tab ----
+
+    def _create_pack_tab(self):
+        """一键打包 tab"""
+        from PyQt6.QtWidgets import (
+            QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
+            QPushButton, QTextEdit, QMessageBox, QFileDialog
+        )
+        from utils.font_helpers import (
+            BG_CARD, ACCENT, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
+            BORDER, RADIUS_MD, create_chinese_label as create_label,
+            create_card, create_section_header,
+        )
+        import zipfile
+        import hashlib
+
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setSpacing(16)
+
+        # 说明卡片
+        info_card = create_card()
+        info_layout = QVBoxLayout(info_card)
+        info_layout.addWidget(create_label(
+            '一键打包：输入源文件夹路径，自动识别主应用入口和资源文件夹，'
+            '压缩为 Liaoran.zip 并填入版本控制的下载链接区域。',
+            size=12, color=TEXT_SECONDARY
+        ))
+        layout.addWidget(info_card)
+
+        # 路径输入行
+        path_row = QHBoxLayout()
+        path_row.addWidget(create_label('源文件夹:', size=13))
+        self._pack_source_path = QLineEdit()
+        self._pack_source_path.setPlaceholderText('输入了然项目根目录路径（如 H:\\Liaoran）')
+        path_row.addWidget(self._pack_source_path)
+        btn_browse = QPushButton('浏览...')
+        btn_browse.setFixedWidth(80)
+        btn_browse.clicked.connect(lambda: self._pack_browse_folder())
+        path_row.addWidget(btn_browse)
+        layout.addLayout(path_row)
+
+        # 外层文件夹名
+        name_row = QHBoxLayout()
+        name_row.addWidget(create_label('压缩根目录名:', size=13))
+        self._pack_root_name = QLineEdit('Liaoran')
+        self._pack_root_name.setMaximumWidth(200)
+        name_row.addWidget(self._pack_root_name)
+        name_row.addStretch()
+        layout.addLayout(name_row)
+
+        # 自动检测结果
+        self._pack_detect_label = create_label('', size=12, color=TEXT_MUTED)
+        layout.addWidget(self._pack_detect_label)
+
+        # 检测按钮
+        btn_detect = QPushButton('检测项目结构')
+        btn_detect.setStyleSheet(f'background-color: {BG_CARD}; border: 1px solid {BORDER}; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
+        btn_detect.clicked.connect(self._pack_detect_structure)
+        layout.addWidget(btn_detect)
+
+        # 进度/日志区域
+        self._pack_log = QTextEdit()
+        self._pack_log.setReadOnly(True)
+        self._pack_log.setMaximumHeight(150)
+        layout.addWidget(self._pack_log)
+
+        # 按钮行
+        btn_row = QHBoxLayout()
+        btn_pack = QPushButton('压缩并填入版本控制')
+        btn_pack.setStyleSheet(f'background-color: {ACCENT}; color: white; border: none; border-radius: {RADIUS_MD}px; padding: 10px 24px; font-size: 14px; font-weight: bold;')
+        btn_pack.clicked.connect(self._pack_and_fill)
+        btn_row.addWidget(btn_pack)
+        btn_row.addStretch()
+        layout.addLayout(btn_row)
+
+        layout.addStretch()
+        return tab
+
+    def _pack_browse_folder(self):
+        """浏览选择文件夹"""
+        from PyQt6.QtWidgets import QFileDialog
+        path = QFileDialog.getExistingDirectory(self, '选择项目根目录')
+        if path:
+            self._pack_source_path.setText(path)
+
+    def _pack_detect_structure(self):
+        """检测项目结构"""
+        import os
+        source = self._pack_source_path.text().strip()
+        if not source or not os.path.isdir(source):
+            self._pack_detect_label.setText('请输入有效的文件夹路径')
+            return
+
+        # 检测主入口
+        main_py = os.path.join(source, 'main.py')
+        gui_py = os.path.join(source, 'gui.py')
+
+        # 检测资源文件夹
+        resource_dirs = []
+        for name in ['assets', 'resources', 'icons', 'data', 'templates', 'config']:
+            if os.path.isdir(os.path.join(source, name)):
+                resource_dirs.append(name)
+
+        # 检测包目录
+        pkg_dirs = []
+        for name in ['utils', 'ui', 'ai', 'charts', 'data', 'updater', 'dev_toolkit', 'crypto']:
+            if os.path.isdir(os.path.join(source, name)):
+                pkg_dirs.append(name)
+
+        msg_parts = []
+        if os.path.isfile(gui_py):
+            msg_parts.append('GUI入口: gui.py')
+        if os.path.isfile(main_py):
+            msg_parts.append('CLI入口: main.py')
+        if resource_dirs:
+            msg_parts.append(f'资源目录: {", ".join(resource_dirs)}')
+        if pkg_dirs:
+            msg_parts.append(f'包目录: {", ".join(pkg_dirs[:5])}{"..." if len(pkg_dirs) > 5 else ""}')
+
+        self._pack_detect_label.setText('; '.join(msg_parts) if msg_parts else '未检测到项目结构')
+
+    def _pack_and_fill(self):
+        """压缩并填入版本控制"""
+        import os
+        import zipfile
+        import hashlib
+        import tempfile
+        from PyQt6.QtWidgets import QFileDialog, QMessageBox
+
+        source = self._pack_source_path.text().strip()
+        if not source or not os.path.isdir(source):
+            QMessageBox.warning(self, '错误', '请输入有效的文件夹路径')
+            return
+
+        root_name = self._pack_root_name.text().strip() or 'Liaoran'
+        self._pack_log.append(f'[{self._now()}] 开始压缩...')
+        self._pack_log.append(f'源目录: {source}')
+        self._pack_log.append(f'根目录名: {root_name}')
+
+        # 排除列表
+        excludes = {'.git', '__pycache__', '.venv', 'venv', '.idea', '.vscode',
+                     '.liaoran_data', '*.pyc', '.activation', '.encryption_key',
+                     'node_modules', '.DS_Store', 'Thumbs.db'}
+
+        # 选择保存位置
+        save_path, _ = QFileDialog.getSaveFileName(
+            self, '保存压缩包',
+            os.path.join(os.path.dirname(source), f'{root_name}.zip'),
+            'ZIP文件 (*.zip)'
+        )
+        if not save_path:
+            self._pack_log.append(f'[{self._now()}] 已取消')
+            return
+
+        # 压缩
+        sha256 = hashlib.sha256()
+        total_size = 0
+        try:
+            with zipfile.ZipFile(save_path, 'w', zipfile.ZIP_DEFLATED) as zf:
+                for dirpath, dirnames, filenames in os.walk(source):
+                    # 过滤排除目录
+                    dirnames[:] = [d for d in dirnames if d not in excludes and not d.startswith('.')]
+                    for fname in filenames:
+                        # 过滤排除文件
+                        if fname.endswith('.pyc') or fname.startswith('.'):
+                            continue
+                        full_path = os.path.join(dirpath, fname)
+                        # 计算相对路径（从源目录到 root_name/...）
+                        rel_path = os.path.relpath(full_path, os.path.dirname(source))
+                        arc_name = os.path.join(root_name, rel_path)
+                        zf.write(full_path, arc_name)
+                        total_size += os.path.getsize(full_path)
+                        # 更新哈希
+                        with open(full_path, 'rb') as f:
+                            for chunk in iter(lambda: f.read(65536), b''):
+                                sha256.update(chunk)
+
+            file_hash = sha256.hexdigest()
+            size_mb = total_size / 1024 / 1024
+
+            self._pack_log.append(f'[{self._now()}] 压缩完成')
+            self._pack_log.append(f'文件大小: {size_mb:.1f} MB')
+            self._pack_log.append(f'SHA-256: {file_hash[:32]}...')
+            self._pack_log.append(f'保存路径: {save_path}')
+
+            # 填入版本控制的哈希
+            if hasattr(self, '_vc_hash_input') and self._vc_hash_input:
+                self._vc_hash_input.setText(file_hash)
+                self._pack_log.append(f'[{self._now()}] 已自动填入版本控制哈希')
+
+            QMessageBox.information(self, '压缩完成',
+                f'压缩包已保存\n\n'
+                f'文件大小: {size_mb:.1f} MB\n'
+                f'SHA-256: {file_hash[:16]}...\n\n'
+                f'请通过版本控制的"选择文件"上传到 GitCode。')
+
+        except Exception as e:
+            self._pack_log.append(f'[{self._now()}] 压缩失败: {e}')
+            QMessageBox.critical(self, '压缩失败', str(e))
+
+    def _now(self):
+        """返回当前时间字符串"""
+        from datetime import datetime
+        return datetime.now().strftime('%H:%M:%S')
+
+    # ---- 账户与数据 Tab ----
+
+    def _create_account_tab(self):
+        """账户与数据管理 tab（Phase 2 实现具体功能）"""
+        from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel
+        from utils.font_helpers import create_card, create_chinese_label as create_label, TEXT_MUTED
+
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+
+        card = create_card()
+        card_layout = QVBoxLayout(card)
+        card_layout.addWidget(create_label('账户与数据管理', size=16, bold=True))
+        card_layout.addWidget(create_label('此功能正在开发中，将在下一阶段实现。', size=12, color=TEXT_MUTED))
+        layout.addWidget(card)
+        layout.addStretch()
+        return tab
+
+    # ---- 日志仓库 Tab ----
+
+    def _create_log_tab(self):
+        """日志仓库管理 tab"""
+        from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel
+        from utils.font_helpers import create_card, create_chinese_label as create_label, TEXT_MUTED
+
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+
+        card = create_card()
+        card_layout = QVBoxLayout(card)
+        card_layout.addWidget(create_label('日志仓库管理', size=16, bold=True))
+        card_layout.addWidget(create_label('此功能正在开发中，将在下一阶段实现。', size=12, color=TEXT_MUTED))
+        layout.addWidget(card)
+        layout.addStretch()
+        return tab
 
     # ---- 数据操作 ----
 
