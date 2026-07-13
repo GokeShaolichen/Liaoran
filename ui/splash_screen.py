@@ -35,6 +35,7 @@ class SplashScreen(QWidget):
         self._min_duration = 3000  # 最少显示3秒
         self._start_time = 0
         self._finished = False
+        self._auto_close_timer = None  # 保存引用以便取消
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint |
             Qt.WindowType.WindowStaysOnTopHint
@@ -47,7 +48,10 @@ class SplashScreen(QWidget):
         self._start_time = __import__('time').time()
 
         # 最少显示3秒后自动关闭（如果外部没提前调用 finish）
-        QTimer.singleShot(self._min_duration, self._on_finished)
+        self._auto_close_timer = QTimer(self)
+        self._auto_close_timer.setSingleShot(True)
+        self._auto_close_timer.timeout.connect(self._on_finished)
+        self._auto_close_timer.start(self._min_duration)
 
     def _setup_ui(self):
         """构建开屏界面"""
@@ -253,8 +257,13 @@ class SplashScreen(QWidget):
         elapsed = (__import__('time').time() - self._start_time) * 1000
         remaining = self._min_duration - elapsed
         if remaining > 0:
-            # 还没到3秒，延迟关闭
-            QTimer.singleShot(int(remaining), self._on_finished)
+            # 还没到3秒，停止自动关闭timer，用新的延迟
+            if self._auto_close_timer:
+                self._auto_close_timer.stop()
+            self._auto_close_timer = QTimer(self)
+            self._auto_close_timer.setSingleShot(True)
+            self._auto_close_timer.timeout.connect(self._on_finished)
+            self._auto_close_timer.start(int(remaining))
         else:
             # 已超过3秒，立即关闭
             self._on_finished()
@@ -265,5 +274,7 @@ class SplashScreen(QWidget):
             return
         self._finished = True
         self._timer.stop()
+        if self._auto_close_timer:
+            self._auto_close_timer.stop()
         self.finished.emit()
         self.close()
