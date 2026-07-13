@@ -1070,7 +1070,7 @@ class DevToolkitWindow(QMainWindow):
 
         # 说明卡片
         info_card = create_card()
-        info_layout = QVBoxLayout(info_card)
+        info_layout = info_card.layout()
         info_layout.addWidget(create_label(
             '一键打包：选择 PyInstaller 打包后的输出目录（如 dist/Liaoran），'
             '自动识别入口 exe 和资源文件夹，压缩为 Liaoran.zip 并填入版本控制的哈希。',
@@ -1713,7 +1713,7 @@ class DevToolkitWindow(QMainWindow):
 
         # 说明卡片
         info_card = create_card()
-        info_layout = QVBoxLayout(info_card)
+        info_layout = info_card.layout()
         info_layout.addWidget(create_label(
             '日志仓库管理：查看和拉取用户上传的日志文件。'
             '日志存储在独立仓库中。',
