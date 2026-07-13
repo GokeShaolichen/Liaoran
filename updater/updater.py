@@ -60,8 +60,17 @@ class Updater:
         return True
 
     def _download(self):
-        """下载更新包到临时目录"""
+        """下载更新包到临时目录，支持分卷回退"""
         import urllib.request
+
+        # 检查是否为分卷压缩
+        total_parts = getattr(self.version_info, 'total_parts', 1) or 1
+        if not isinstance(total_parts, int):
+            try:
+                total_parts = int(total_parts)
+            except (TypeError, ValueError):
+                total_parts = 1
+
         urls = [self.version_info.download_url, self.version_info.download_url_backup]
         urls = [u for u in urls if u]
 
@@ -69,22 +78,71 @@ class Updater:
         temp_dir.mkdir(parents=True, exist_ok=True)
         pkg_path = temp_dir / f'update_{self.version_info.version}.zip'
 
-        for url in urls:
+        if total_parts > 1:
+            # 分卷下载
+            for base_url in urls:
+                success, combined = self._download_split(base_url, total_parts)
+                if success:
+                    with open(pkg_path, 'wb') as f:
+                        f.write(combined)
+                    return pkg_path
+            # 所有URL均失败
+            try:
+                if pkg_path.exists():
+                    pkg_path.unlink()
+            except Exception:
+                pass
+            return None
+        else:
+            # 单文件下载（原有逻辑）
+            for url in urls:
+                try:
+                    req = urllib.request.Request(url, headers={'User-Agent': 'Liaoran-Updater/1.0'})
+                    with urllib.request.urlopen(req, timeout=300) as resp:
+                        with open(pkg_path, 'wb') as f:
+                            f.write(resp.read())
+                    return pkg_path
+                except Exception:
+                    continue
+            # 所有URL均失败，清理可能的部分下载文件
+            try:
+                if pkg_path.exists():
+                    pkg_path.unlink()
+            except Exception:
+                pass
+            return None
+
+    def _download_split(self, base_url, total_parts):
+        """下载分卷压缩包并合并
+        
+        Args:
+            base_url: 基础URL（如 https://xxx/Liaoran_v3.1.0.zip）
+            total_parts: 分卷总数
+        
+        Returns:
+            (success, combined_data)
+        """
+        import urllib.request
+
+        combined = bytearray()
+        total_size = 0
+
+        for i in range(1, total_parts + 1):
+            if i == 1:
+                url = base_url
+            else:
+                url = f'{base_url}.part{i}'
+
             try:
                 req = urllib.request.Request(url, headers={'User-Agent': 'Liaoran-Updater/1.0'})
                 with urllib.request.urlopen(req, timeout=300) as resp:
-                    with open(pkg_path, 'wb') as f:
-                        f.write(resp.read())
-                return pkg_path
+                    data = resp.read()
+                combined.extend(data)
+                total_size += len(data)
             except Exception:
-                continue
-        # 所有URL均失败，清理可能的部分下载文件
-        try:
-            if pkg_path.exists():
-                pkg_path.unlink()
-        except Exception:
-            pass
-        return None
+                return False, None
+
+        return True, bytes(combined)
 
     def _verify(self, pkg_path: Path) -> bool:
         """SHA-256 验签"""

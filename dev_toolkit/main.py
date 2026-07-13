@@ -898,19 +898,38 @@ class DevToolkitWindow(QMainWindow):
                 packages_dir = os.path.join(temp_dir, 'packages')
                 os.makedirs(packages_dir, exist_ok=True)
 
-                # 复制zip包
+                # 检查文件大小，超过50MB自动分卷
                 version = self._vc_version_input.text().strip() or config.VERSION
                 zip_filename = f'Liaoran_v{version}.zip'
                 dest_path = os.path.join(packages_dir, zip_filename)
-                shutil.copy2(file_path, dest_path)
-
-                # 计算文件大小和SHA-256
-                sha256 = hashlib.sha256()
-                with open(file_path, 'rb') as f:
-                    for chunk in iter(lambda: f.read(65536), b''):
-                        sha256.update(chunk)
-                file_hash = sha256.hexdigest()
                 file_size = os.path.getsize(file_path)
+                split_threshold = 50 * 1024 * 1024  # 50MB
+
+                if file_size > split_threshold:
+                    # 大文件自动分卷
+                    from utils.split_pack import split_file
+                    parts_info, _ = split_file(file_path, part_size=split_threshold, output_dir=packages_dir)
+                    # 第一个分卷的文件名就是 zip_filename，已就位
+                    # 后续分卷文件名如 zip_filename.part2, zip_filename.part3 ...
+                    # 计算总文件SHA-256
+                    sha256 = hashlib.sha256()
+                    with open(file_path, 'rb') as f:
+                        for chunk in iter(lambda: f.read(65536), b''):
+                            sha256.update(chunk)
+                    file_hash = sha256.hexdigest()
+                    total_parts_count = len(parts_info)
+                    self._btn_select_zip.setText(f'分卷上传中 ({total_parts_count}卷)...')
+                else:
+                    # 小文件直接复制
+                    shutil.copy2(file_path, dest_path)
+                    total_parts_count = 1
+                    parts_info = None
+                    # 计算文件大小和SHA-256
+                    sha256 = hashlib.sha256()
+                    with open(file_path, 'rb') as f:
+                        for chunk in iter(lambda: f.read(65536), b''):
+                            sha256.update(chunk)
+                    file_hash = sha256.hexdigest()
 
                 # 提交并推送
                 subprocess.run(['git', 'config', 'user.name', 'Liaoran Bot'], cwd=temp_dir, capture_output=True)
@@ -941,7 +960,8 @@ class DevToolkitWindow(QMainWindow):
                     f'更新包已上传\n\n'
                     f'下载链接: {download_url}\n'
                     f'文件大小: {size_mb:.1f} MB\n'
-                    f'SHA-256: {file_hash[:16]}...\n\n'
+                    f'SHA-256: {file_hash[:16]}...\n'
+                    f'分卷数: {total_parts_count}\n\n'
                     f'链接和哈希已自动填入，请保存并推送 version.json')
             finally:
                 shutil.rmtree(temp_dir, ignore_errors=True)
@@ -1237,38 +1257,521 @@ class DevToolkitWindow(QMainWindow):
     # ---- 账户与数据 Tab ----
 
     def _create_account_tab(self):
-        """账户与数据管理 tab（Phase 2 实现具体功能）"""
-        from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel
-        from utils.font_helpers import create_card, create_chinese_label as create_label, TEXT_MUTED
+        """账户与数据管理 tab"""
+        from PyQt6.QtWidgets import (
+            QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+            QTableWidget, QTableWidgetItem, QHeaderView, QMessageBox,
+            QTextEdit, QFileDialog, QDialog, QFormLayout, QLineEdit,
+            QComboBox, QAbstractItemView
+        )
+        from utils.font_helpers import (
+            BG_CARD, ACCENT, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
+            ERROR, BORDER, RADIUS_MD,
+            create_chinese_label as create_label,
+            create_card, create_section_header,
+            SPACING_MD, SPACING_LG,
+        )
 
         tab = QWidget()
         layout = QVBoxLayout(tab)
+        layout.setSpacing(SPACING_LG)
 
-        card = create_card()
-        card_layout = QVBoxLayout(card)
-        card_layout.addWidget(create_label('账户与数据管理', size=16, bold=True))
-        card_layout.addWidget(create_label('此功能正在开发中，将在下一阶段实现。', size=12, color=TEXT_MUTED))
-        layout.addWidget(card)
+        # 操作按钮行
+        btn_row = QHBoxLayout()
+
+        btn_refresh = QPushButton('刷新用户列表')
+        btn_refresh.setStyleSheet(f'background-color: {ACCENT}; color: white; border: none; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
+        btn_refresh.clicked.connect(self._account_refresh)
+        btn_row.addWidget(btn_refresh)
+
+        btn_password = QPushButton('密码重置')
+        btn_password.setStyleSheet(f'background-color: {BG_CARD}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER}; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
+        btn_password.clicked.connect(self._account_reset_password)
+        btn_row.addWidget(btn_password)
+
+        btn_freeze = QPushButton('冻结/解冻')
+        btn_freeze.setStyleSheet(f'background-color: {BG_CARD}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER}; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
+        btn_freeze.clicked.connect(self._account_toggle_freeze)
+        btn_row.addWidget(btn_freeze)
+
+        btn_deactivate = QPushButton('取消激活')
+        btn_deactivate.setStyleSheet(f'background-color: #f38ba8; color: #1e1e2e; border: none; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
+        btn_deactivate.clicked.connect(self._account_deactivate)
+        btn_row.addWidget(btn_deactivate)
+
+        btn_mark = QPushButton('标记')
+        btn_mark.setStyleSheet(f'background-color: {BG_CARD}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER}; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
+        btn_mark.clicked.connect(self._account_mark_user)
+        btn_row.addWidget(btn_mark)
+
+        btn_download = QPushButton('下载数据')
+        btn_download.setStyleSheet(f'background-color: {BG_CARD}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER}; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
+        btn_download.clicked.connect(self._account_download_data)
+        btn_row.addWidget(btn_download)
+
+        btn_authinfo = QPushButton('下载认证信息')
+        btn_authinfo.setStyleSheet(f'background-color: {BG_CARD}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER}; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
+        btn_authinfo.clicked.connect(self._account_download_auth)
+        btn_row.addWidget(btn_authinfo)
+
+        layout.addLayout(btn_row)
+
+        # 日志区域
+        self._account_log = QTextEdit()
+        self._account_log.setReadOnly(True)
+        self._account_log.setMaximumHeight(120)
+        layout.addWidget(self._account_log)
+
+        # 用户表格
+        self._account_table = QTableWidget(0, 7)
+        self._account_table.setHorizontalHeaderLabels(
+            ['用户名', '显示名', '状态', '激活码', '设备数', '标记', '注册时间']
+        )
+        self._account_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self._account_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._account_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self._account_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self._account_table.verticalHeader().setVisible(False)
+        layout.addWidget(self._account_table)
+
+        # 数据读取器按钮
+        reader_row = QHBoxLayout()
+        btn_reader = QPushButton('数据读取器')
+        btn_reader.setStyleSheet(f'background-color: #fab387; color: #1e1e2e; border: none; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
+        btn_reader.clicked.connect(self._account_data_reader)
+        reader_row.addWidget(btn_reader)
+        reader_row.addStretch()
+        layout.addLayout(reader_row)
+
+        # 自动同步开关
+        sync_row = QHBoxLayout()
+        sync_row.addWidget(create_label('开机自动拉取:', size=12, color=TEXT_MUTED))
+        self._auto_sync_check = QPushButton('后台自动同步（启动时）')
+        self._auto_sync_check.setCheckable(True)
+        self._auto_sync_check.setChecked(False)
+        sync_row.addWidget(self._auto_sync_check)
+        sync_row.addStretch()
+        layout.addLayout(sync_row)
+
         layout.addStretch()
         return tab
+
+    def _get_selected_username(self):
+        """获取当前选中行对应的用户名"""
+        row = self._account_table.currentRow()
+        if row < 0:
+            return None
+        item = self._account_table.item(row, 0)
+        return item.text() if item else None
+
+    def _account_refresh(self):
+        """刷新用户列表"""
+        from utils.sync_manager import sync_pull_all_files
+
+        self._account_log.append(f'[{self._now()}] 正在拉取用户列表...')
+
+        success, files_dict, source = sync_pull_all_files('users')
+        if not success:
+            self._account_log.append(f'[{self._now()}] 拉取失败')
+            return
+
+        self._account_table.setRowCount(0)
+        for fname, content in files_dict.items():
+            if not fname.endswith('.json'):
+                continue
+            try:
+                user = json.loads(content)
+                row = self._account_table.rowCount()
+                self._account_table.insertRow(row)
+
+                self._account_table.setItem(row, 0, QTableWidgetItem(user.get('username', '')))
+                self._account_table.setItem(row, 1, QTableWidgetItem(user.get('display_name', '')))
+                self._account_table.setItem(row, 2, QTableWidgetItem(user.get('status', 'active')))
+                self._account_table.setItem(row, 3, QTableWidgetItem(user.get('activation_code', '')))
+                self._account_table.setItem(row, 4, QTableWidgetItem(str(len(user.get('devices', [])))))
+                self._account_table.setItem(row, 5, QTableWidgetItem('是' if user.get('marked', False) else ''))
+                self._account_table.setItem(row, 6, QTableWidgetItem(
+                    user.get('created_at', '')[:10] if user.get('created_at') else ''
+                ))
+            except Exception:
+                pass
+
+        self._account_log.append(f'[{self._now()}] 已加载 {self._account_table.rowCount()} 个用户（来源: {source}）')
+
+    def _account_update_user(self, username, updates):
+        """更新远程用户数据"""
+        from utils.sync_manager import sync_pull_from_remote, sync_push_to_remote
+
+        # 先拉取最新数据
+        ok, content, source = sync_pull_from_remote('users', f'{username}.json')
+        if not ok or not content:
+            return False, '用户不存在'
+
+        user = json.loads(content)
+        user.update(updates)
+        user['updated_at'] = self._now_iso()
+
+        # 推送
+        files = {f'{username}.json': json.dumps(user, ensure_ascii=False, indent=2)}
+        success, pushed, errors = sync_push_to_remote('users', files,
+            f'admin: update user {username}')
+
+        if not success:
+            return False, f'推送失败: {errors}'
+        return True, '更新成功'
+
+    def _account_reset_password(self):
+        """重置用户密码"""
+        username = self._get_selected_username()
+        if not username:
+            QMessageBox.warning(self, '提示', '请先选择一个用户')
+            return
+
+        from PyQt6.QtWidgets import QInputDialog
+        pwd, ok = QInputDialog.getText(self, '密码重置',
+            f'为用户 {username} 设置新密码:')
+        if not ok or not pwd:
+            return
+
+        from utils.user_manager import UserManager
+        from utils.sync_manager import sync_pull_from_remote, sync_push_to_remote
+
+        ok_r, content, _ = sync_pull_from_remote('users', f'{username}.json')
+        if not ok_r:
+            QMessageBox.warning(self, '错误', '无法拉取用户数据')
+            return
+
+        user = json.loads(content)
+        user['password_hash'] = UserManager._hash_password(pwd)
+        user['updated_at'] = self._now_iso()
+
+        files = {f'{username}.json': json.dumps(user, ensure_ascii=False, indent=2)}
+        success, _, errors = sync_push_to_remote('users', files, f'admin: reset password {username}')
+
+        if success:
+            self._account_log.append(f'[{self._now()}] 已重置 {username} 的密码')
+            QMessageBox.information(self, '成功', '密码已重置')
+        else:
+            QMessageBox.warning(self, '失败', f'推送失败: {errors}')
+
+    def _account_toggle_freeze(self):
+        """冻结/解冻账号"""
+        username = self._get_selected_username()
+        if not username:
+            QMessageBox.warning(self, '提示', '请先选择一个用户')
+            return
+
+        from utils.sync_manager import sync_pull_from_remote, sync_push_to_remote
+
+        ok, content, _ = sync_pull_from_remote('users', f'{username}.json')
+        if not ok:
+            QMessageBox.warning(self, '错误', '无法拉取用户数据')
+            return
+
+        user = json.loads(content)
+        current = user.get('status', 'active')
+        new_status = 'frozen' if current == 'active' else 'active'
+        user['status'] = new_status
+        user['updated_at'] = self._now_iso()
+
+        files = {f'{username}.json': json.dumps(user, ensure_ascii=False, indent=2)}
+        success, _, errors = sync_push_to_remote('users', files, f'admin: {new_status} {username}')
+
+        if success:
+            self._account_log.append(f'[{self._now()}] {username} 已{"冻结" if new_status == "frozen" else "解冻"}')
+            self._account_refresh()
+        else:
+            QMessageBox.warning(self, '失败', f'推送失败: {errors}')
+
+    def _account_deactivate(self):
+        """取消激活码"""
+        username = self._get_selected_username()
+        if not username:
+            QMessageBox.warning(self, '提示', '请先选择一个用户')
+            return
+
+        from utils.sync_manager import sync_pull_from_remote, sync_push_to_remote
+
+        ok, content, _ = sync_pull_from_remote('users', f'{username}.json')
+        if not ok:
+            QMessageBox.warning(self, '错误', '无法拉取用户数据')
+            return
+
+        user = json.loads(content)
+        code = user.get('activation_code', '')
+        if not code:
+            QMessageBox.warning(self, '错误', '该用户无激活码')
+            return
+
+        reply = QMessageBox.question(self, '确认',
+            f'确定要取消用户 {username} 的激活码 {code} 吗？\n'
+            f'用户将无法继续使用正式版功能。',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        # 停用激活码
+        ok_c, code_content, _ = sync_pull_from_remote('activation', f'{code}.json')
+        if ok_c and code_content:
+            code_data = json.loads(code_content)
+            code_data['active'] = False
+            code_files = {f'{code}.json': json.dumps(code_data, ensure_ascii=False, indent=2)}
+            sync_push_to_remote('activation', code_files, f'admin: deactivate {code}')
+
+        self._account_log.append(f'[{self._now()}] 已停用 {username} 的激活码 {code}')
+        QMessageBox.information(self, '成功', f'激活码 {code} 已停用')
+
+    def _account_mark_user(self):
+        """标记用户"""
+        username = self._get_selected_username()
+        if not username:
+            QMessageBox.warning(self, '提示', '请先选择一个用户')
+            return
+
+        from PyQt6.QtWidgets import QInputDialog
+        reason, ok = QInputDialog.getText(self, '标记用户',
+            f'输入标记原因（留空取消标记）:')
+        if not ok:
+            return
+
+        from utils.sync_manager import sync_pull_from_remote, sync_push_to_remote
+
+        ok_r, content, _ = sync_pull_from_remote('users', f'{username}.json')
+        if not ok_r:
+            QMessageBox.warning(self, '错误', '无法拉取用户数据')
+            return
+
+        user = json.loads(content)
+        if reason.strip():
+            user['marked'] = True
+            user['mark_reason'] = reason.strip()
+        else:
+            user['marked'] = False
+            user['mark_reason'] = ''
+        user['updated_at'] = self._now_iso()
+
+        files = {f'{username}.json': json.dumps(user, ensure_ascii=False, indent=2)}
+        success, _, errors = sync_push_to_remote('users', files, f'admin: mark {username}')
+
+        if success:
+            self._account_log.append(f'[{self._now()}] 已标记 {username}')
+            self._account_refresh()
+        else:
+            QMessageBox.warning(self, '失败', f'推送失败: {errors}')
+
+    def _account_download_data(self):
+        """下载并解密用户数据"""
+        username = self._get_selected_username()
+        if not username:
+            QMessageBox.warning(self, '提示', '请先选择一个用户')
+            return
+
+        from utils.sync_manager import sync_pull_from_remote
+        from PyQt6.QtWidgets import QFileDialog
+
+        ok, content, _ = sync_pull_from_remote('users', f'{username}.json')
+        if not ok:
+            QMessageBox.warning(self, '错误', '无法拉取用户数据')
+            return
+
+        # 选择保存位置
+        path, _ = QFileDialog.getSaveFileName(
+            self, '保存用户数据',
+            f'{username}_data.json',
+            'JSON文件 (*.json)'
+        )
+        if path:
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(content)
+            self._account_log.append(f'[{self._now()}] 已下载 {username} 的数据到 {path}')
+
+    def _account_download_auth(self):
+        """下载认证信息"""
+        username = self._get_selected_username()
+        if not username:
+            QMessageBox.warning(self, '提示', '请先选择一个用户')
+            return
+
+        from utils.sync_manager import sync_pull_from_remote
+        from PyQt6.QtWidgets import QFileDialog
+
+        ok, content, _ = sync_pull_from_remote('users', f'{username}.json')
+        if not ok:
+            QMessageBox.warning(self, '错误', '无法拉取用户数据')
+            return
+
+        user = json.loads(content)
+        auth_info = {
+            'username': user.get('username'),
+            'display_name': user.get('display_name'),
+            'activation_code': user.get('activation_code'),
+            'status': user.get('status'),
+            'marked': user.get('marked'),
+            'mark_reason': user.get('mark_reason'),
+            'devices': user.get('devices', []),
+            'security_question': {
+                'question': user.get('security_question', {}).get('question', ''),
+                'created_at': user.get('security_question', {}).get('created_at', ''),
+            },
+            'created_at': user.get('created_at'),
+            'updated_at': user.get('updated_at'),
+        }
+
+        path, _ = QFileDialog.getSaveFileName(
+            self, '保存认证信息',
+            f'{username}_auth.json',
+            'JSON文件 (*.json)'
+        )
+        if path:
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump(auth_info, f, ensure_ascii=False, indent=2)
+            self._account_log.append(f'[{self._now()}] 已下载 {username} 的认证信息')
+
+    def _account_data_reader(self):
+        """数据读取器 - 打开JSON文件查看"""
+        from PyQt6.QtWidgets import QFileDialog, QDialog, QTextBrowser, QVBoxLayout
+
+        path, _ = QFileDialog.getOpenFileName(self, '选择数据文件', '', 'JSON文件 (*.json)')
+        if not path:
+            return
+
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+
+            dialog = QDialog(self)
+            dialog.setWindowTitle(f'数据读取器 - {os.path.basename(path)}')
+            dialog.resize(700, 500)
+
+            layout = QVBoxLayout(dialog)
+            browser = QTextBrowser()
+            browser.setPlainText(json.dumps(data, ensure_ascii=False, indent=2))
+            layout.addWidget(browser)
+
+            dialog.exec()
+        except Exception as e:
+            QMessageBox.warning(self, '错误', f'读取失败: {e}')
+
+    def _now_iso(self):
+        """返回ISO格式当前时间"""
+        from datetime import datetime
+        return datetime.now().isoformat()
 
     # ---- 日志仓库 Tab ----
 
     def _create_log_tab(self):
         """日志仓库管理 tab"""
-        from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel
-        from utils.font_helpers import create_card, create_chinese_label as create_label, TEXT_MUTED
+        from PyQt6.QtWidgets import (
+            QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+            QTextEdit, QTableWidget, QTableWidgetItem, QHeaderView,
+            QMessageBox, QDialog, QFileDialog
+        )
+        from utils.font_helpers import (
+            BG_CARD, ACCENT, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
+            ERROR, BORDER, RADIUS_MD,
+            create_chinese_label as create_label,
+            create_card,
+            SPACING_MD, SPACING_LG,
+        )
 
         tab = QWidget()
         layout = QVBoxLayout(tab)
+        layout.setSpacing(SPACING_LG)
 
-        card = create_card()
-        card_layout = QVBoxLayout(card)
-        card_layout.addWidget(create_label('日志仓库管理', size=16, bold=True))
-        card_layout.addWidget(create_label('此功能正在开发中，将在下一阶段实现。', size=12, color=TEXT_MUTED))
-        layout.addWidget(card)
+        # 说明卡片
+        info_card = create_card()
+        info_layout = QVBoxLayout(info_card)
+        info_layout.addWidget(create_label(
+            '日志仓库管理：查看和拉取用户上传的日志文件。'
+            '日志存储在独立仓库中。',
+            size=12, color=TEXT_SECONDARY
+        ))
+        layout.addWidget(info_card)
+
+        # 操作按钮行
+        btn_row = QHBoxLayout()
+
+        btn_pull_logs = QPushButton('拉取日志列表')
+        btn_pull_logs.setStyleSheet(f'background-color: {ACCENT}; color: white; border: none; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
+        btn_pull_logs.clicked.connect(self._log_pull_list)
+        btn_row.addWidget(btn_pull_logs)
+
+        btn_pull_feedback = QPushButton('拉取反馈列表')
+        btn_pull_feedback.setStyleSheet(f'background-color: {BG_CARD}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER}; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
+        btn_pull_feedback.clicked.connect(self._log_pull_feedback)
+        btn_row.addWidget(btn_pull_feedback)
+
+        layout.addLayout(btn_row)
+
+        # 日志区域
+        self._log_repo_log = QTextEdit()
+        self._log_repo_log.setReadOnly(True)
+        self._log_repo_log.setMaximumHeight(120)
+        layout.addWidget(self._log_repo_log)
+
+        # 表格
+        self._log_table = QTableWidget(0, 3)
+        self._log_table.setHorizontalHeaderLabels(['文件名', '来源', '内容预览'])
+        self._log_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self._log_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._log_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self._log_table.verticalHeader().setVisible(False)
+        layout.addWidget(self._log_table)
+
         layout.addStretch()
         return tab
+
+    def _log_pull_list(self):
+        """拉取日志文件列表"""
+        from utils.sync_manager import sync_pull_all_files
+
+        self._log_repo_log.append(f'[{self._now()}] 正在拉取日志列表...')
+        self._log_table.setRowCount(0)
+
+        # 尝试从日志仓库拉取
+        success, files_dict, source = sync_pull_all_files('logs', subdir='logs')
+        if not success:
+            self._log_repo_log.append(f'[{self._now()}] 拉取失败')
+            return
+
+        for fname, content in files_dict.items():
+            row = self._log_table.rowCount()
+            self._log_table.insertRow(row)
+            self._log_table.setItem(row, 0, QTableWidgetItem(fname))
+            self._log_table.setItem(row, 1, QTableWidgetItem(source))
+            preview = content[:200] if content else ''
+            self._log_table.setItem(row, 2, QTableWidgetItem(preview))
+
+        self._log_repo_log.append(f'[{self._now()}] 已加载 {self._log_table.rowCount()} 个日志文件')
+
+    def _log_pull_feedback(self):
+        """拉取反馈列表"""
+        from utils.sync_manager import sync_pull_all_files
+
+        self._log_repo_log.append(f'[{self._now()}] 正在拉取反馈列表...')
+        self._log_table.setRowCount(0)
+
+        success, files_dict, source = sync_pull_all_files('feedback')
+        if not success:
+            self._log_repo_log.append(f'[{self._now()}] 拉取失败')
+            return
+
+        for fname, content in files_dict.items():
+            row = self._log_table.rowCount()
+            self._log_table.insertRow(row)
+
+            try:
+                data = json.loads(content)
+                self._log_table.setItem(row, 0, QTableWidgetItem(fname))
+                self._log_table.setItem(row, 1, QTableWidgetItem(
+                    data.get('username', '') + ' (' + data.get('status', '') + ')'))
+                self._log_table.setItem(row, 2, QTableWidgetItem(
+                    data.get('text', '')[:200]))
+            except Exception:
+                self._log_table.setItem(row, 0, QTableWidgetItem(fname))
+                self._log_table.setItem(row, 2, QTableWidgetItem(content[:200]))
+
+        self._log_repo_log.append(f'[{self._now()}] 已加载 {self._log_table.rowCount()} 条反馈')
 
     # ---- 数据操作 ----
 

@@ -32,9 +32,11 @@ except Exception as e:
     traceback.print_exc()
     sys.exit(1)
 
-# 自动更新
+# 自动更新（三源回退：GitCode -> Gitee -> GitHub）
 VERSION_URLS = [
     'https://gitcode.com/awic6688/Liaoran/raw/updater/version.json',
+    'https://gitee.com/GokeShaolichen/Liaoran/raw/updater/version.json',
+    'https://raw.githubusercontent.com/GokeShaolichen/Liaoran/main/updater/version.json',
 ]
 
 
