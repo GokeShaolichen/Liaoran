@@ -36,8 +36,9 @@ try:
         SPACING_XS, SPACING_SM, SPACING_MD, SPACING_LG, SPACING_XL,
         DEFAULT_FONT, DARK_STYLESHEET,
         create_chinese_label, create_chinese_button,
-        create_card, create_divider, create_status_badge,
-    )
+    create_card, create_divider, create_status_badge,
+    create_section_header,
+)
 except Exception:
     # 本地颜色常量兜底
     BG_PRIMARY = '#1a1a2e'
@@ -157,6 +158,11 @@ except Exception:
             }}
         """)
         return divider
+
+    def create_section_header(text):
+        return create_chinese_label(
+            text, size=22, bold=True, color=TEXT_PRIMARY, halign='left'
+        )
 
     def create_status_badge(text, color=ACCENT, bg_color=None):
         if bg_color is not None:
@@ -351,6 +357,13 @@ class DevToolkitWindow(QMainWindow):
         ops_layout.addWidget(self._btn_logs)
 
         codes_layout.addLayout(ops_layout)
+
+        # ---- 同步状态标签 ----
+        self._sync_status_label = create_chinese_label(
+            "", size=12, color=TEXT_SECONDARY, halign='left'
+        )
+        self._sync_status_label.setVisible(False)
+        codes_layout.addWidget(self._sync_status_label)
 
         # ---- 搜索栏 ----
         search_layout = QHBoxLayout()
@@ -598,106 +611,152 @@ class DevToolkitWindow(QMainWindow):
     def _create_version_control_tab(self):
         from PyQt6.QtWidgets import (
             QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-            QPushButton, QTextEdit, QComboBox, QMessageBox, QFormLayout,
-            QGroupBox
+            QPushButton, QTextEdit, QComboBox, QMessageBox
         )
         from PyQt6.QtCore import Qt
-        from utils.font_helpers import get_font
 
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.setSpacing(16)
         layout.setContentsMargins(24, 24, 24, 24)
 
-        # 当前版本信息
-        info_group = QGroupBox('当前版本信息')
-        info_layout = QFormLayout(info_group)
+        # ---- 区域标题：当前版本信息 ----
+        layout.addWidget(create_section_header('当前版本信息'))
 
+        # 版本号
+        version_card = create_card(orientation='horizontal')
+        version_card.layout().addWidget(create_chinese_label('版本号:', size=13, color=TEXT_SECONDARY))
         self._vc_version_input = QLineEdit(config.VERSION)
-        info_layout.addRow('版本号:', self._vc_version_input)
+        self._vc_version_input.setPlaceholderText('如 1.2.3')
+        version_card.layout().addWidget(self._vc_version_input, 1)
+        layout.addWidget(version_card)
 
+        # 发布状态
+        status_card = create_card(orientation='horizontal')
+        status_card.layout().addWidget(create_chinese_label('发布状态:', size=13, color=TEXT_SECONDARY))
         self._vc_status_combo = QComboBox()
         self._vc_status_combo.addItems(['release (正式版)', 'beta (测试版)', 'deprecated (下架)', 'disabled (停用)'])
-        # 根据当前 version.json 设置默认值
-        info_layout.addRow('发布状态:', self._vc_status_combo)
+        self._vc_status_combo.setStyleSheet(f"""
+            QComboBox {{
+                background-color: {BG_SECONDARY};
+                color: {TEXT_PRIMARY};
+                border: 1px solid {BORDER};
+                border-radius: {RADIUS_SM}px;
+                padding: 4px 8px;
+            }}
+        """)
+        status_card.layout().addWidget(self._vc_status_combo, 1)
+        layout.addWidget(status_card)
 
-        download_row = QHBoxLayout()
+        # 下载链接
+        download_card = create_card(orientation='horizontal')
+        download_card.layout().addWidget(create_chinese_label('下载链接:', size=13, color=TEXT_SECONDARY))
         self._vc_download_url = QLineEdit()
         self._vc_download_url.setPlaceholderText('更新包下载链接 (zip文件)')
-        self._btn_select_zip = QPushButton('选择文件')
-        self._btn_select_zip.setFixedWidth(100)
+        download_card.layout().addWidget(self._vc_download_url, 1)
+        self._btn_select_zip = create_chinese_button('选择文件', font_size=12, height=30)
+        self._btn_select_zip.setFixedWidth(90)
         self._btn_select_zip.clicked.connect(self._vc_select_zip)
-        download_row.addWidget(self._vc_download_url)
-        download_row.addWidget(self._btn_select_zip)
-        info_layout.addRow('下载链接:', download_row)
+        download_card.layout().addWidget(self._btn_select_zip)
+        layout.addWidget(download_card)
 
+        # 备用链接
+        backup_card = create_card(orientation='horizontal')
+        backup_card.layout().addWidget(create_chinese_label('备用链接:', size=13, color=TEXT_SECONDARY))
         self._vc_backup_url = QLineEdit()
         self._vc_backup_url.setPlaceholderText('备用下载链接')
-        info_layout.addRow('备用链接:', self._vc_backup_url)
+        backup_card.layout().addWidget(self._vc_backup_url, 1)
+        layout.addWidget(backup_card)
 
+        # 更新说明
+        notes_card = create_card()
+        notes_card.layout().addWidget(create_chinese_label('更新说明:', size=13, color=TEXT_SECONDARY))
         self._vc_release_notes = QTextEdit()
         self._vc_release_notes.setPlaceholderText('本次更新内容...')
-        self._vc_release_notes.setMaximumHeight(120)
-        info_layout.addRow('更新说明:', self._vc_release_notes)
+        self._vc_release_notes.setMaximumHeight(100)
+        self._vc_release_notes.setStyleSheet(f"""
+            QTextEdit {{
+                background-color: {BG_SECONDARY};
+                color: {TEXT_PRIMARY};
+                border: 1px solid {BORDER};
+                border-radius: {RADIUS_SM}px;
+                padding: 6px;
+            }}
+        """)
+        notes_card.layout().addWidget(self._vc_release_notes)
+        layout.addWidget(notes_card)
 
+        # 强制更新 + 最低版本
+        force_card = create_card(orientation='horizontal')
+        force_card.layout().addWidget(create_chinese_label('强制更新:', size=13, color=TEXT_SECONDARY))
         self._vc_force_update = QComboBox()
         self._vc_force_update.addItems(['否', '是'])
-        info_layout.addRow('强制更新:', self._vc_force_update)
-
+        self._vc_force_update.setStyleSheet(f"""
+            QComboBox {{
+                background-color: {BG_SECONDARY};
+                color: {TEXT_PRIMARY};
+                border: 1px solid {BORDER};
+                border-radius: {RADIUS_SM}px;
+                padding: 4px 8px;
+            }}
+        """)
+        force_card.layout().addWidget(self._vc_force_update)
+        force_card.layout().addWidget(create_chinese_label('最低版本:', size=13, color=TEXT_SECONDARY))
         self._vc_min_version = QLineEdit('0.0.0')
         self._vc_min_version.setPlaceholderText('最低支持的旧版本号')
-        info_layout.addRow('最低版本:', self._vc_min_version)
+        force_card.layout().addWidget(self._vc_min_version, 1)
+        layout.addWidget(force_card)
 
+        # SHA-256
+        hash_card = create_card(orientation='horizontal')
+        hash_card.layout().addWidget(create_chinese_label('SHA-256:', size=13, color=TEXT_SECONDARY))
         self._vc_hash_input = QLineEdit()
         self._vc_hash_input.setPlaceholderText('SHA-256 哈希值 (选填)')
-        info_layout.addRow('SHA-256:', self._vc_hash_input)
+        hash_card.layout().addWidget(self._vc_hash_input, 1)
+        layout.addWidget(hash_card)
 
-        layout.addWidget(info_group)
+        # ---- 按钮区域 ----
+        btn_card = create_card(orientation='horizontal')
+        btn_card.layout().setSpacing(12)
 
-        # 按钮区域
-        btn_layout = QHBoxLayout()
-        btn_layout.setSpacing(12)
-
-        load_btn = QPushButton('加载当前配置')
+        load_btn = create_chinese_button('加载当前配置', font_size=12, height=34)
         load_btn.clicked.connect(self._vc_load_config)
-        btn_layout.addWidget(load_btn)
+        btn_card.layout().addWidget(load_btn)
 
-        save_btn = QPushButton('保存并发布')
-        save_btn.setStyleSheet('background-color: #2196F3; color: white; padding: 8px 20px; border-radius: 6px;')
+        save_btn = create_chinese_button('保存并发布', bg_color='#2196F3', font_size=12, height=34)
         save_btn.clicked.connect(self._vc_save_and_publish)
-        btn_layout.addWidget(save_btn)
+        btn_card.layout().addWidget(save_btn)
 
-        self._btn_push_vc = QPushButton('推送到远程')
-        self._btn_push_vc.setStyleSheet('background-color: #4CAF50; color: white; padding: 8px 20px; border-radius: 6px;')
+        self._btn_push_vc = create_chinese_button('推送到远程', bg_color=SUCCESS, font_size=12, height=34)
         self._btn_push_vc.clicked.connect(self._vc_push_remote)
-        btn_layout.addWidget(self._btn_push_vc)
+        btn_card.layout().addWidget(self._btn_push_vc)
 
-        btn_layout.addStretch()
-        layout.addLayout(btn_layout)
+        btn_card.layout().addStretch()
+        layout.addWidget(btn_card)
 
-        # 说明文字
-        desc_label = QLabel(
+        # ---- 状态说明卡片 ----
+        desc_card = create_card(bg_color=BG_SECONDARY)
+        desc_label = create_chinese_label(
             '版本状态说明：\n'
             '• release (正式版) - 正式发布的稳定版本，支持自动更新\n'
             '• beta (测试版) - 测试版本，用户可选择是否更新\n'
             '• deprecated (下架) - 不再支持的旧版本，提示用户更新\n'
-            '• disabled (停用) - 强制更新的版本，使用该版本的用户必须更新'
+            '• disabled (停用) - 强制更新的版本，使用该版本的用户必须更新',
+            size=11, color=TEXT_MUTED
         )
-        desc_label.setStyleSheet('color: #888; font-size: 12px;')
         desc_label.setWordWrap(True)
-        layout.addWidget(desc_label)
+        desc_card.layout().addWidget(desc_label)
+        layout.addWidget(desc_card)
 
-        # 打包按钮区域
-        pack_btn_layout = QHBoxLayout()
-        pack_btn_layout.setSpacing(12)
-
-        self._btn_auto_py2exe = QPushButton('一键启动 auto-py-to-exe')
-        self._btn_auto_py2exe.setStyleSheet('background-color: #FF6B6B; color: white; padding: 8px 20px; border-radius: 6px; font-size: 14px;')
+        # ---- 打包按钮区域 ----
+        pack_card = create_card(orientation='horizontal')
+        self._btn_auto_py2exe = create_chinese_button(
+            '一键启动 auto-py-to-exe', bg_color=ACCENT_LIGHT, font_size=13, height=36
+        )
         self._btn_auto_py2exe.clicked.connect(self._vc_launch_auto_py2exe)
-        pack_btn_layout.addWidget(self._btn_auto_py2exe)
-
-        pack_btn_layout.addStretch()
-        layout.addLayout(pack_btn_layout)
+        pack_card.layout().addWidget(self._btn_auto_py2exe)
+        pack_card.layout().addStretch()
+        layout.addWidget(pack_card)
 
         layout.addStretch()
 
@@ -2050,6 +2109,14 @@ class DevToolkitWindow(QMainWindow):
 
     # ---- 事件处理 ----
 
+    def closeEvent(self, event):
+        """窗口关闭事件：等待后台 worker 线程完成，防止 QThread Destroyed 警告"""
+        if hasattr(self, '_worker') and self._worker is not None and self._worker.isRunning():
+            self._sync_status_label.setText("等待后台任务完成...")
+            self._sync_status_label.setVisible(True)
+            self._worker.wait(5000)  # 最多等待5秒
+        event.accept()
+
     def _on_refresh(self):
         """刷新列表 - 重新从磁盘加载数据"""
         self._load_all_codes()
@@ -2175,56 +2242,83 @@ class DevToolkitWindow(QMainWindow):
         dialog = DetailDialog(self, code_data)
         dialog.exec()
 
-    def _on_push(self):
-        """推送到 GitCode"""
-        self._btn_push.setEnabled(False)
-
-        # 启动脉冲动画
+    def _start_sync_animation(self, action):
+        """启动同步动画和按钮状态"""
+        self._sync_action = action
         self._push_pulse_count = 0
 
+        if action == 'push':
+            self._btn_push.setEnabled(False)
+            self._btn_pull.setEnabled(False)
+        else:
+            self._btn_pull.setEnabled(False)
+            self._btn_push.setEnabled(False)
+
+        self._sync_status_label.setText(f"{'推送' if action == 'push' else '拉取'}中，请稍候...")
+        self._sync_status_label.setVisible(True)
+
         def _pulse():
+            if getattr(self, '_sync_action', None) != action:
+                return
             self._push_pulse_count += 1
             dots = '.' * (self._push_pulse_count % 4)
-            self._btn_push.setText(f'推送中{dots}')
-            if self._push_pulse_count < 60:  # 最多30秒
+            if action == 'push':
+                self._btn_push.setText(f'推送中{dots}')
+            else:
+                self._btn_pull.setText(f'拉取中{dots}')
+            if self._push_pulse_count < 120:  # 最多60秒
                 QTimer.singleShot(500, _pulse)
 
         QTimer.singleShot(500, _pulse)
 
+    def _stop_sync_animation(self):
+        """停止同步动画并恢复按钮状态"""
+        self._sync_action = None
+        self._btn_push.setEnabled(True)
+        self._btn_push.setText("推送到 GitCode")
+        self._btn_pull.setEnabled(True)
+        self._btn_pull.setText("拉取远程激活码")
+        self._sync_status_label.setVisible(False)
+
+    def _on_push(self):
+        """推送到 GitCode"""
         # 断开旧 worker 的信号连接，防止多次点击时旧信号干扰按钮状态
         if hasattr(self, '_worker') and self._worker is not None:
             try:
                 self._worker.finished.disconnect()
-            except TypeError:
+            except (TypeError, RuntimeError):
                 pass
 
+        self._start_sync_animation('push')
         self._worker = WorkerThread(push_codes)
         self._worker.finished.connect(lambda ok, msg: self._on_sync_done(ok, msg, 'push'))
         self._worker.start()
 
     def _on_pull(self):
         """拉取远程激活码"""
-        self._btn_pull.setEnabled(False)
-        self._btn_pull.setText("拉取中...")
-
         if hasattr(self, '_worker') and self._worker is not None:
             try:
                 self._worker.finished.disconnect()
-            except TypeError:
+            except (TypeError, RuntimeError):
                 pass
 
+        self._start_sync_animation('pull')
         self._worker = WorkerThread(pull_codes)
         self._worker.finished.connect(lambda ok, msg: self._on_sync_done(ok, msg, 'pull'))
         self._worker.start()
 
     def _on_sync_done(self, success, message, action):
         """同步完成回调"""
-        if action == 'push':
-            self._btn_push.setEnabled(True)
-            self._btn_push.setText("推送到 GitCode")
-        else:
-            self._btn_pull.setEnabled(True)
-            self._btn_pull.setText("拉取远程激活码")
+        self._stop_sync_animation()
+
+        # 清理 worker 引用，延迟断开信号防止崩溃
+        if hasattr(self, '_worker') and self._worker is not None:
+            try:
+                self._worker.finished.disconnect()
+            except (TypeError, RuntimeError):
+                pass
+            # 不立即设为 None，让 QThread 自己完成生命周期
+            self._worker = None
 
         if success:
             self._not_pushed.clear()
