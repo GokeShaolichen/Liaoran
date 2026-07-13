@@ -417,6 +417,34 @@ def _init_and_run(app, splash):
                     btn_row2.addWidget(cancel_btn)
                     layout.addLayout(btn_row2)
 
+                    # 已有账户登录按钮
+                    def _do_account_login(parent_dialog):
+                        """在激活对话框中登录已有账户"""
+                        from utils.user_manager import UserManager
+                        username, ok1 = QInputDialog.getText(
+                            parent_dialog, '登录', '用户名:')
+                        if not ok1 or not username:
+                            return
+                        password, ok2 = QInputDialog.getText(
+                            parent_dialog, '登录', '密码:',
+                            QLineEdit.EchoMode.Password)
+                        if not ok2 or not password:
+                            return
+                        um = UserManager()
+                        success, msg = um.login(username.strip(), password)
+                        if success:
+                            result['action'] = 'activated'
+                            parent_dialog.accept()
+                        else:
+                            QMessageBox.warning(parent_dialog, '登录失败', msg)
+
+                    login_btn = QPushButton('已有账户？登录')
+                    login_btn.setStyleSheet(
+                        'color: #a6adc8; border: none; background: transparent; padding: 8px 16px;'
+                    )
+                    login_btn.clicked.connect(lambda: _do_account_login(dialog))
+                    layout.addWidget(login_btn, alignment=Qt.AlignmentFlag.AlignCenter)
+
                     result = {'action': None}
                     worker = [None]  # 用列表包裹以便在嵌套函数中修改
 
@@ -647,6 +675,10 @@ def _init_and_run(app, splash):
         def go_account():
             account_screen.on_enter()
             stacked.setCurrentIndex(6)
+
+        account_screen.login_status_changed.connect(
+            lambda logged_in: main_screen._login_btn.setText('账户管理' if logged_in else '登录 / 注册')
+        )
 
         main_screen.navigate_to_workflow.connect(go_workflow)
         main_screen.navigate_to_settings.connect(go_settings)

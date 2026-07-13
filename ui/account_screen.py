@@ -28,6 +28,7 @@ class AccountScreen(QWidget):
     """账户管理界面"""
 
     go_back = pyqtSignal()
+    login_status_changed = pyqtSignal(bool)  # True=已登录, False=已退出
 
     def __init__(self):
         super().__init__()
@@ -238,6 +239,7 @@ class AccountScreen(QWidget):
         success, msg = self._get_user_manager().login(username, password)
         if success:
             self._refresh()
+            self.login_status_changed.emit(True)
         else:
             QMessageBox.warning(self, '登录失败', msg)
 
@@ -348,6 +350,7 @@ class AccountScreen(QWidget):
         if reply == QMessageBox.StandardButton.Yes:
             self._get_user_manager().logout()
             self._refresh()
+            self.login_status_changed.emit(False)
 
     def _dialog_change_password(self):
         dialog = QDialog(self)

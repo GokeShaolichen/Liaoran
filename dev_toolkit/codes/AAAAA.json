@@ -3,10 +3,10 @@
   "description": "TEST",
   "created": "2026-07-09T17:38:59.467112",
   "active": true,
-  "used": false,
-  "used_at": null,
-  "device_fingerprint": null,
-  "device_name": null,
-  "activated_at": null,
+  "used": true,
+  "used_at": "2026-07-13T21:42:41.209611",
+  "device_fingerprint": "048f3dac419e8da62aff52be163925e1",
+  "device_name": "shao02",
+  "activated_at": "2026-07-13T21:42:41.209611",
   "type": "regular"
 }
