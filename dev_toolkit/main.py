@@ -1706,67 +1706,55 @@ class DevToolkitWindow(QMainWindow):
         return tab
 
     def _log_pull_list(self):
-        """拉取日志文件列表"""
-        from utils.sync_manager import sync_pull_all_files, _git_cmd
+        """拉取日志文件列表（从日志仓库）"""
+        from utils.sync_manager import sync_pull_log_repo
+        import json
 
-        self._log_repo_log.append(f'[{self._now()}] 正在拉取日志列表...')
+        self._log_repo_log.append(f'[{self._now()}] 正在连接日志仓库...')
         self._log_table.setRowCount(0)
 
-        # 1. 尝试从主仓库 logs 分支拉取（不传 subdir，拉取整个分支根目录）
-        success, files_dict, source = sync_pull_all_files('logs')
+        success, files_dict, source, empty_branches = sync_pull_log_repo()
 
-        # 2. 如果主仓库没有 logs 分支，尝试从日志仓库拉取
         if not success:
-            try:
-                import remote_config as _rc
-                log_url = getattr(_rc, 'LOG_REPO_URL_WITH_TOKEN', '')
-                if log_url:
-                    temp_dir = tempfile.mkdtemp(prefix='liaoran_log_')
-                    try:
-                        rc, out, err = _git_cmd(temp_dir, 'clone', '--depth', '1', log_url, temp_dir)
-                        if rc == 0:
-                            files_dict = {}
-                            for dp, dn, fnames in os.walk(temp_dir):
-                                for fn in fnames:
-                                    if fn.endswith('.json') or fn.endswith('.log') or fn.endswith('.txt'):
-                                        fpath = os.path.join(dp, fn)
-                                        try:
-                                            with open(fpath, 'r', encoding='utf-8') as f:
-                                                files_dict[fn] = f.read()
-                                        except Exception:
-                                            pass
-                            if files_dict:
-                                success = True
-                                source = '日志仓库'
-                    finally:
-                        shutil.rmtree(temp_dir, ignore_errors=True)
-            except Exception:
-                pass
-
-        if not success or not files_dict:
-            self._log_repo_log.append(f'[{self._now()}] 拉取失败：未找到日志分支或日志仓库未配置')
+            self._log_repo_log.append(f'[{self._now()}] 拉取失败：无法连接日志仓库或仓库未配置')
             return
 
-        for fname, content in files_dict.items():
+        if not files_dict:
+            if empty_branches:
+                self._log_repo_log.append(f"[{self._now()}] 日志仓库存在但分支为空：{', '.join(empty_branches[:3])}")
+            else:
+                self._log_repo_log.append(f'[{self._now()}] 日志仓库为空（无设备分支）')
+            return
+
+        for key, content in files_dict.items():
             row = self._log_table.rowCount()
             self._log_table.insertRow(row)
+            parts = key.split('/', 1)
+            branch = parts[0] if parts else ''
+            fname = parts[1] if len(parts) > 1 else key
             self._log_table.setItem(row, 0, QTableWidgetItem(fname))
-            self._log_table.setItem(row, 1, QTableWidgetItem(source))
+            self._log_table.setItem(row, 1, QTableWidgetItem(f'{source}/{branch}'))
             preview = content[:200] if content else ''
             self._log_table.setItem(row, 2, QTableWidgetItem(preview))
 
         self._log_repo_log.append(f'[{self._now()}] 已加载 {self._log_table.rowCount()} 个日志文件（来源: {source}）')
 
     def _log_pull_feedback(self):
-        """拉取反馈列表"""
+        """拉取反馈列表（从主仓库 feedback 分支）"""
         from utils.sync_manager import sync_pull_all_files
+        import json
 
-        self._log_repo_log.append(f'[{self._now()}] 正在拉取反馈列表...')
+        self._log_repo_log.append(f'[{self._now()}] 正在连接反馈仓库...')
         self._log_table.setRowCount(0)
 
         success, files_dict, source = sync_pull_all_files('feedback')
+
         if not success:
-            self._log_repo_log.append(f'[{self._now()}] 拉取失败：未找到 feedback 分支，请确认远程仓库已创建该分支')
+            self._log_repo_log.append(f'[{self._now()}] 拉取失败：无法连接反馈分支或分支未创建')
+            return
+
+        if not files_dict:
+            self._log_repo_log.append(f'[{self._now()}] feedback 分支存在但为空')
             return
 
         for fname, content in files_dict.items():
@@ -1784,7 +1772,7 @@ class DevToolkitWindow(QMainWindow):
                 self._log_table.setItem(row, 0, QTableWidgetItem(fname))
                 self._log_table.setItem(row, 2, QTableWidgetItem(content[:200]))
 
-        self._log_repo_log.append(f'[{self._now()}] 已加载 {self._log_table.rowCount()} 条反馈（来源: {source}）')
+        self._log_repo_log.append(f'[{self._now()}] 已加载 {self._log_table.rowCount()} 条反馈')
 
     # ---- 数据操作 ----
 

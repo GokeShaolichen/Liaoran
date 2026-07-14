@@ -226,3 +226,118 @@ def sync_pull_all_files(branch, subdir='', sources=None):
             shutil.rmtree(temp_dir, ignore_errors=True)
     
     return False, {}, ''
+
+
+def sync_pull_log_repo(branches=None, file_filter=None):
+    """
+    从日志仓库拉取日志文件
+
+    日志仓库结构：每个设备一个分支（如 device_048f3dac）
+    master 分支存放元数据/索引
+
+    Args:
+        branches: 要拉取的分支列表，None 则拉取所有分支
+        file_filter: 文件扩展名过滤，如 ['.json', '.log', '.txt']
+
+    Returns:
+        (success, files_dict, source_name, empty_branches)
+        files_dict: {分支名_文件名: 内容}
+        empty_branches: 存在但为空的仓库列表（用于区分"仓库为空"）
+    """
+    import os
+    import tempfile
+    import shutil
+
+    if file_filter is None:
+        file_filter = ['.json', '.log', '.txt']
+
+    # 加载日志仓库配置
+    log_sources = []
+    try:
+        import remote_config as _rc
+        for key in ['LOG_REPO_URL_WITH_TOKEN', 'GITEE_LOG_REPO_URL_WITH_TOKEN', 'GITHUB_LOG_REPO_URL_WITH_TOKEN']:
+            url = getattr(_rc, key, '')
+            if url:
+                log_sources.append({'name': key.split('_URL')[0], 'url_with_token': url})
+    except Exception:
+        pass
+
+    if not log_sources:
+        logger.warning('[同步] 未配置日志仓库')
+        return False, {}, '', []
+
+    all_files = {}
+    empty_branches = []
+
+    for source in log_sources:
+        name = source['name']
+        clone_url = source['url_with_token']
+
+        temp_dir = tempfile.mkdtemp(prefix=f'liaoran_logs_{name}_')
+        try:
+            # 先获取所有分支列表
+            rc, out, err = _git_cmd(temp_dir, 'ls-remote', '--heads', clone_url, timeout=15)
+            if rc != 0:
+                logger.warning(f'[同步] 无法列出 {name} 日志仓库分支: {err}')
+                continue
+
+            available_branches = []
+            for line in out.splitlines():
+                parts = line.strip().split()
+                if len(parts) == 2 and parts[1].startswith('refs/heads/'):
+                    branch = parts[1].replace('refs/heads/', '')
+                    available_branches.append(branch)
+
+            if not available_branches:
+                logger.info(f'[同步] {name} 日志仓库为空（无分支）')
+                continue
+
+            target_branches = branches if branches else available_branches
+            found_any = False
+
+            for branch in target_branches:
+                if branch not in available_branches:
+                    continue
+
+                branch_dir = os.path.join(temp_dir, branch)
+                os.makedirs(branch_dir, exist_ok=True)
+
+                rc, out, err = _git_cmd(branch_dir, 'clone', '--depth', '1',
+                                         '--branch', branch, '--single-branch',
+                                         clone_url, branch_dir, timeout=30)
+                if rc != 0:
+                    continue
+
+                branch_files = []
+                for dp, dn, fnames in os.walk(branch_dir):
+                    for fn in fnames:
+                        if any(fn.endswith(ext) for ext in file_filter):
+                            fpath = os.path.join(dp, fn)
+                            try:
+                                with open(fpath, 'r', encoding='utf-8') as f:
+                                    content = f.read()
+                                key = f'{branch}/{fn}'
+                                all_files[key] = content
+                                branch_files.append(fn)
+                            except Exception:
+                                pass
+
+                if branch_files:
+                    found_any = True
+                    logger.info(f'[同步] {name}/{branch} 拉取 {len(branch_files)} 个文件')
+                else:
+                    empty_branches.append(f'{name}/{branch}')
+
+            if found_any:
+                return True, all_files, name, empty_branches
+
+        except Exception as e:
+            logger.warning(f'[同步] 从 {name} 拉取日志失败: {e}')
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+    if empty_branches and not all_files:
+        # 仓库存在但所有分支都为空
+        return True, {}, '', empty_branches
+
+    return False, {}, '', []
