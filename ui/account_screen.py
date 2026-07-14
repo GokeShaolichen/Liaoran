@@ -190,13 +190,21 @@ class AccountScreen(QWidget):
         menu_layout = menu_card.layout()
         menu_layout.setSpacing(0)
 
+        # 先检查是否有未读消息
+        um = self._get_user_manager()
+        unread = len(um.get_messages()) if um.is_logged_in else 0
+
         menu_items = [
+            ('📷  设置头像', self._dialog_set_avatar),
             ('📝  修改密码', self._dialog_change_password),
             ('✏️  修改用户名', self._dialog_change_name),
             ('🔐  修改密保问题', self._dialog_change_security),
             ('📱  设备管理', self._dialog_device_manage),
             ('💬  功能反馈', self._dialog_feedback),
         ]
+
+        if unread > 0:
+            menu_items.append((f'📨  消息 ({unread}条未读)', self._dialog_messages))
 
         for label_text, callback in menu_items:
             btn = QPushButton(label_text)
@@ -546,3 +554,58 @@ class AccountScreen(QWidget):
                 QMessageBox.information(self, '成功', m)
             else:
                 QMessageBox.warning(self, '失败', m)
+
+    def _dialog_set_avatar(self):
+        """设置用户头像"""
+        from PyQt6.QtWidgets import QFileDialog
+
+        path, _ = QFileDialog.getOpenFileName(
+            self, '选择头像图片',
+            '', '图片文件 (*.png *.jpg *.jpeg *.gif *.bmp)'
+        )
+        if path:
+            s, m = self._get_user_manager().set_avatar(path)
+            if s:
+                self._refresh()
+                QMessageBox.information(self, '成功', m)
+            else:
+                QMessageBox.warning(self, '失败', m)
+
+    def _dialog_messages(self):
+        """查看开发者消息"""
+        from PyQt6.QtWidgets import QDialog, QVBoxLayout, QTextBrowser, QPushButton
+        from PyQt6.QtCore import Qt
+
+        messages = self._get_user_manager().get_messages()
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle('开发者消息')
+        dialog.resize(500, 400)
+
+        layout = QVBoxLayout(dialog)
+
+        browser = QTextBrowser()
+        if not messages:
+            browser.setPlainText('暂无消息')
+        else:
+            lines = []
+            for msg in reversed(messages):
+                time = msg.get('sent_at', '')[:19].replace('T', ' ')
+                text = msg.get('text', '')
+                target = msg.get('target', '')
+                lines.append(f'[{time}] {target}\n{text}\n{"─" * 30}')
+            browser.setPlainText('\n'.join(lines))
+        layout.addWidget(browser)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        close_btn = QPushButton('关闭')
+        close_btn.clicked.connect(dialog.accept)
+        btn_row.addWidget(close_btn)
+
+        clear_btn = QPushButton('全部已读')
+        clear_btn.clicked.connect(lambda: (self._get_user_manager().clear_messages(), dialog.accept(), self._refresh()))
+        btn_row.addWidget(clear_btn)
+        layout.addLayout(btn_row)
+
+        dialog.exec()

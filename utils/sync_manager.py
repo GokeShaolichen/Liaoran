@@ -18,13 +18,35 @@ from datetime import datetime
 logger = logging.getLogger('Liaoran')
 
 
-def _load_sources():
-    """加载同步源配置"""
+def _load_sources(repo_type='main'):
+    """加载同步源配置
+
+    Args:
+        repo_type: 'main' 使用主仓库URL, 'log' 使用日志仓库URL
+    """
     try:
         import remote_config as _rc
-        return getattr(_rc, 'SYNC_SOURCES', [])
+        sources = getattr(_rc, 'SYNC_SOURCES', [])
+        if repo_type == 'log':
+            return [
+                {
+                    'name': s['name'],
+                    'url': s.get('log_url', ''),
+                    'url_with_token': s.get('log_url_with_token', ''),
+                }
+                for s in sources
+                if s.get('log_url_with_token') or s.get('log_url')
+            ]
+        return sources
     except Exception:
-        # 回退：仅 GitCode
+        if repo_type == 'log':
+            try:
+                import remote_config as _rc
+                url = getattr(_rc, 'LOG_REPO_URL_WITH_TOKEN', '')
+                if url:
+                    return [{'name': 'GitCode Logs', 'url_with_token': url}]
+            except Exception:
+                pass
         return [{
             'name': 'GitCode',
             'url_with_token': 'https://awic6688:MEU2VuCKpeBbCgvj3DyRMJGz@gitcode.com/awic6688/Liaoran.git',
@@ -45,7 +67,7 @@ def _git_cmd(cwd, *args, timeout=30):
         return -1, '', str(e)
 
 
-def sync_push_to_remote(branch, files_dict, commit_message, sources=None, primary_only=False):
+def sync_push_to_remote(branch, files_dict, commit_message, sources=None, primary_only=False, repo_type='main'):
     """
     推送数据到远程仓库（支持三源）
     
@@ -55,6 +77,7 @@ def sync_push_to_remote(branch, files_dict, commit_message, sources=None, primar
         commit_message: 提交信息
         sources: 同步源列表（None 则使用默认配置）
         primary_only: 是否只推送到主源（GitCode）
+        repo_type: 'main' 使用主仓库, 'log' 使用日志仓库
     
     Returns:
         (success, pushed_sources, errors)
@@ -63,7 +86,7 @@ def sync_push_to_remote(branch, files_dict, commit_message, sources=None, primar
         errors: {源名称: 错误信息}
     """
     if sources is None:
-        sources = _load_sources()
+        sources = _load_sources(repo_type)
     
     if primary_only:
         sources = sources[:1]
@@ -129,7 +152,7 @@ def sync_push_to_remote(branch, files_dict, commit_message, sources=None, primar
     return len(pushed) > 0, pushed, errors
 
 
-def sync_pull_from_remote(branch, file_path, sources=None):
+def sync_pull_from_remote(branch, file_path, sources=None, repo_type='main'):
     """
     从远程仓库拉取单个文件（按源优先级尝试）
     
@@ -137,13 +160,14 @@ def sync_pull_from_remote(branch, file_path, sources=None):
         branch: 分支名
         file_path: 文件路径（相对于仓库根，如 'codes/AAAAA.json'）
         sources: 同步源列表
+        repo_type: 'main' 使用主仓库, 'log' 使用日志仓库
     
     Returns:
         (success, content, source_name)
         content: 文件内容字符串或 None
     """
     if sources is None:
-        sources = _load_sources()
+        sources = _load_sources(repo_type)
     
     for source in sources:
         name = source['name']
@@ -173,7 +197,7 @@ def sync_pull_from_remote(branch, file_path, sources=None):
     return False, None, ''
 
 
-def sync_pull_all_files(branch, subdir='', sources=None):
+def sync_pull_all_files(branch, subdir='', sources=None, repo_type='main'):
     """
     从远程仓库拉取分支下某个目录的所有文件
     
@@ -181,13 +205,14 @@ def sync_pull_all_files(branch, subdir='', sources=None):
         branch: 分支名
         subdir: 子目录（如 'codes', 'users', 'feedback'）
         sources: 同步源列表
+        repo_type: 'main' 使用主仓库, 'log' 使用日志仓库
     
     Returns:
         (success, files_dict, source_name)
         files_dict: {文件名: 内容}
     """
     if sources is None:
-        sources = _load_sources()
+        sources = _load_sources(repo_type)
     
     for source in sources:
         name = source['name']

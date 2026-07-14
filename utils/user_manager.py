@@ -124,7 +124,7 @@ class UserManager:
 
         # 检查用户名是否已存在
         from utils.sync_manager import sync_pull_from_remote
-        ok, content, source = sync_pull_from_remote('users', f'{username}.json')
+        ok, content, source = sync_pull_from_remote('users', f'{username}.json', repo_type='log')
         if ok and content:
             try:
                 json.loads(content)
@@ -152,11 +152,13 @@ class UserManager:
             'username': username,
             'password_hash': password_hash,
             'display_name': display_name or username,
+            'avatar': '',  # 头像路径（相对路径，如 avatars/zhangsan.png）
             'activation_code': local_info.get('code', ''),
             'devices': [{
                 'fingerprint': fingerprint,
                 'name': device_name,
                 'last_active': now,
+                'ip': '',  # IP地址（后续由服务器填充）
             }],
             'security_question': {
                 'question': security_question,
@@ -165,6 +167,7 @@ class UserManager:
                 'created_at': now,
             },
             'feedback': [],
+            'messages': [],  # 开发者发送的消息
             'status': 'active',
             'marked': False,
             'mark_reason': '',
@@ -176,7 +179,7 @@ class UserManager:
         from utils.sync_manager import sync_push_to_remote
         files = {f'{username}.json': json.dumps(user_data, ensure_ascii=False, indent=2)}
         success, pushed, errors = sync_push_to_remote('users', files,
-            f'user: register {username}')
+            f'user: register {username}', repo_type='log')
 
         if not success:
             return False, f'注册失败，远程存储不可用: {errors}'
@@ -201,7 +204,7 @@ class UserManager:
         """
         # 从远程拉取用户数据
         from utils.sync_manager import sync_pull_from_remote
-        ok, content, source = sync_pull_from_remote('users', f'{username}.json')
+        ok, content, source = sync_pull_from_remote('users', f'{username}.json', repo_type='log')
         if not ok or not content:
             return False, '用户名不存在'
 
@@ -244,7 +247,7 @@ class UserManager:
         # 推送更新
         from utils.sync_manager import sync_push_to_remote
         files = {f'{username}.json': json.dumps(user_data, ensure_ascii=False, indent=2)}
-        sync_push_to_remote('users', files, f'user: login {username} from {device_name}')
+        sync_push_to_remote('users', files, f'user: login {username} from {device_name}', repo_type='log')
 
         # 保存到本地
         self._current_user = user_data
@@ -389,7 +392,7 @@ class UserManager:
         from utils.sync_manager import sync_push_to_remote
         filename = f'{self._current_user["username"]}_{now.replace(":", "-")}.json'
         files = {filename: json.dumps(feedback_entry, ensure_ascii=False, indent=2)}
-        sync_push_to_remote('feedback', files, f'feedback: {self._current_user["username"]}')
+        sync_push_to_remote('feedback', files, f'feedback: {self._current_user["username"]}', repo_type='log')
 
         # 更新本地用户数据的反馈列表
         self._current_user.setdefault('feedback', []).append(feedback_entry)
@@ -403,12 +406,56 @@ class UserManager:
         self._current_user = None
         self._save_local_user()
 
+    def set_avatar(self, avatar_path):
+        """设置用户头像
+        
+        Args:
+            avatar_path: 头像图片的本地路径
+        Returns:
+            (success, message)
+        """
+        if not self._current_user:
+            return False, '未登录'
+        if not avatar_path or not os.path.isfile(avatar_path):
+            return False, '头像文件不存在'
+        
+        # 读取图片并转为 base64
+        import base64
+        try:
+            with open(avatar_path, 'rb') as f:
+                img_data = f.read()
+            # 检查大小（限制 500KB）
+            if len(img_data) > 500 * 1024:
+                return False, '头像文件不能超过 500KB'
+            self._current_user['avatar'] = base64.b64encode(img_data).decode('ascii')
+            self._current_user['updated_at'] = datetime.now().isoformat()
+            self._push_current_user()
+            self._save_local_user()
+            return True, '头像已更新'
+        except Exception as e:
+            return False, f'设置头像失败: {e}'
+
+    def get_messages(self):
+        """获取开发者发送的消息"""
+        if not self._current_user:
+            return []
+        return self._current_user.get('messages', [])
+
+    def clear_messages(self):
+        """清除已读消息"""
+        if not self._current_user:
+            return
+        self._current_user['messages'] = []
+        self._current_user['updated_at'] = datetime.now().isoformat()
+        self._push_current_user()
+        self._save_local_user()
+
     def _push_current_user(self):
-        """推送当前用户数据到远程"""
+        """推送当前用户数据到远程 logs 仓库"""
         from utils.sync_manager import sync_push_to_remote
         username = self._current_user['username']
         files = {f'{username}.json': json.dumps(self._current_user, ensure_ascii=False, indent=2)}
-        sync_push_to_remote('users', files, f'user: update {username}')
+        sync_push_to_remote('users', files, f'user: update {username}', repo_type='log')
 
     @staticmethod
     def _hash_password(password):

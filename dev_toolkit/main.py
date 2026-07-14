@@ -1298,6 +1298,11 @@ class DevToolkitWindow(QMainWindow):
         btn_authinfo.clicked.connect(self._account_download_auth)
         btn_row.addWidget(btn_authinfo)
 
+        btn_send_msg = QPushButton('发送消息')
+        btn_send_msg.setStyleSheet(f'background-color: {BG_CARD}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER}; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
+        btn_send_msg.clicked.connect(self._account_send_message)
+        btn_row.addWidget(btn_send_msg)
+
         layout.addLayout(btn_row)
 
         # 日志区域
@@ -1307,9 +1312,9 @@ class DevToolkitWindow(QMainWindow):
         layout.addWidget(self._account_log)
 
         # 用户表格
-        self._account_table = QTableWidget(0, 7)
+        self._account_table = QTableWidget(0, 8)
         self._account_table.setHorizontalHeaderLabels(
-            ['用户名', '显示名', '状态', '激活码', '设备数', '标记', '注册时间']
+            ['用户名', '显示名', '状态', '激活码', '设备数', '标记', '注册时间', '未读消息']
         )
         self._account_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self._account_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -1354,7 +1359,7 @@ class DevToolkitWindow(QMainWindow):
 
         self._account_log.append(f'[{self._now()}] 正在拉取用户列表...')
 
-        success, files_dict, source = sync_pull_all_files('users')
+        success, files_dict, source = sync_pull_all_files('users', repo_type='log')
         if not success:
             self._account_log.append(f'[{self._now()}] 拉取失败')
             return
@@ -1377,6 +1382,8 @@ class DevToolkitWindow(QMainWindow):
                 self._account_table.setItem(row, 6, QTableWidgetItem(
                     user.get('created_at', '')[:10] if user.get('created_at') else ''
                 ))
+                msg_count = len(user.get('messages', []))
+                self._account_table.setItem(row, 7, QTableWidgetItem(str(msg_count)))
             except Exception:
                 pass
 
@@ -1387,7 +1394,7 @@ class DevToolkitWindow(QMainWindow):
         from utils.sync_manager import sync_pull_from_remote, sync_push_to_remote
 
         # 先拉取最新数据
-        ok, content, source = sync_pull_from_remote('users', f'{username}.json')
+        ok, content, source = sync_pull_from_remote('users', f'{username}.json', repo_type='log')
         if not ok or not content:
             return False, '用户不存在'
 
@@ -1398,7 +1405,7 @@ class DevToolkitWindow(QMainWindow):
         # 推送
         files = {f'{username}.json': json.dumps(user, ensure_ascii=False, indent=2)}
         success, pushed, errors = sync_push_to_remote('users', files,
-            f'admin: update user {username}')
+            f'admin: update user {username}', repo_type='log')
 
         if not success:
             return False, f'推送失败: {errors}'
@@ -1420,7 +1427,7 @@ class DevToolkitWindow(QMainWindow):
         from utils.user_manager import UserManager
         from utils.sync_manager import sync_pull_from_remote, sync_push_to_remote
 
-        ok_r, content, _ = sync_pull_from_remote('users', f'{username}.json')
+        ok_r, content, _ = sync_pull_from_remote('users', f'{username}.json', repo_type='log')
         if not ok_r:
             QMessageBox.warning(self, '错误', '无法拉取用户数据')
             return
@@ -1430,7 +1437,7 @@ class DevToolkitWindow(QMainWindow):
         user['updated_at'] = self._now_iso()
 
         files = {f'{username}.json': json.dumps(user, ensure_ascii=False, indent=2)}
-        success, _, errors = sync_push_to_remote('users', files, f'admin: reset password {username}')
+        success, _, errors = sync_push_to_remote('users', files, f'admin: reset password {username}', repo_type='log')
 
         if success:
             self._account_log.append(f'[{self._now()}] 已重置 {username} 的密码')
@@ -1447,7 +1454,7 @@ class DevToolkitWindow(QMainWindow):
 
         from utils.sync_manager import sync_pull_from_remote, sync_push_to_remote
 
-        ok, content, _ = sync_pull_from_remote('users', f'{username}.json')
+        ok, content, _ = sync_pull_from_remote('users', f'{username}.json', repo_type='log')
         if not ok:
             QMessageBox.warning(self, '错误', '无法拉取用户数据')
             return
@@ -1459,7 +1466,7 @@ class DevToolkitWindow(QMainWindow):
         user['updated_at'] = self._now_iso()
 
         files = {f'{username}.json': json.dumps(user, ensure_ascii=False, indent=2)}
-        success, _, errors = sync_push_to_remote('users', files, f'admin: {new_status} {username}')
+        success, _, errors = sync_push_to_remote('users', files, f'admin: {new_status} {username}', repo_type='log')
 
         if success:
             self._account_log.append(f'[{self._now()}] {username} 已{"冻结" if new_status == "frozen" else "解冻"}')
@@ -1476,7 +1483,7 @@ class DevToolkitWindow(QMainWindow):
 
         from utils.sync_manager import sync_pull_from_remote, sync_push_to_remote
 
-        ok, content, _ = sync_pull_from_remote('users', f'{username}.json')
+        ok, content, _ = sync_pull_from_remote('users', f'{username}.json', repo_type='log')
         if not ok:
             QMessageBox.warning(self, '错误', '无法拉取用户数据')
             return
@@ -1520,7 +1527,7 @@ class DevToolkitWindow(QMainWindow):
 
         from utils.sync_manager import sync_pull_from_remote, sync_push_to_remote
 
-        ok_r, content, _ = sync_pull_from_remote('users', f'{username}.json')
+        ok_r, content, _ = sync_pull_from_remote('users', f'{username}.json', repo_type='log')
         if not ok_r:
             QMessageBox.warning(self, '错误', '无法拉取用户数据')
             return
@@ -1535,7 +1542,7 @@ class DevToolkitWindow(QMainWindow):
         user['updated_at'] = self._now_iso()
 
         files = {f'{username}.json': json.dumps(user, ensure_ascii=False, indent=2)}
-        success, _, errors = sync_push_to_remote('users', files, f'admin: mark {username}')
+        success, _, errors = sync_push_to_remote('users', files, f'admin: mark {username}', repo_type='log')
 
         if success:
             self._account_log.append(f'[{self._now()}] 已标记 {username}')
@@ -1553,7 +1560,7 @@ class DevToolkitWindow(QMainWindow):
         from utils.sync_manager import sync_pull_from_remote
         from PyQt6.QtWidgets import QFileDialog
 
-        ok, content, _ = sync_pull_from_remote('users', f'{username}.json')
+        ok, content, _ = sync_pull_from_remote('users', f'{username}.json', repo_type='log')
         if not ok:
             QMessageBox.warning(self, '错误', '无法拉取用户数据')
             return
@@ -1579,7 +1586,7 @@ class DevToolkitWindow(QMainWindow):
         from utils.sync_manager import sync_pull_from_remote
         from PyQt6.QtWidgets import QFileDialog
 
-        ok, content, _ = sync_pull_from_remote('users', f'{username}.json')
+        ok, content, _ = sync_pull_from_remote('users', f'{username}.json', repo_type='log')
         if not ok:
             QMessageBox.warning(self, '错误', '无法拉取用户数据')
             return
@@ -1635,6 +1642,89 @@ class DevToolkitWindow(QMainWindow):
             dialog.exec()
         except Exception as e:
             QMessageBox.warning(self, '错误', f'读取失败: {e}')
+
+    def _account_send_message(self):
+        """向用户/设备/试用设备发送消息"""
+        from PyQt6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QTextEdit, QPushButton, QComboBox
+        from utils.font_helpers import ACCENT, BG_CARD, BORDER, RADIUS_MD, create_chinese_label as create_label
+        
+        username = self._get_selected_username()
+        if not username:
+            QMessageBox.warning(self, '提示', '请先选择一个用户')
+            return
+        
+        dialog = QDialog(self)
+        dialog.setWindowTitle('发送消息')
+        dialog.setFixedSize(480, 400)
+        
+        layout = QVBoxLayout(dialog)
+        layout.setSpacing(12)
+        layout.setContentsMargins(24, 24, 24, 24)
+        
+        layout.addWidget(create_label(f'向 {username} 发送消息', size=14, bold=True))
+        
+        # 目标类型
+        target_row = QHBoxLayout()
+        target_row.addWidget(create_label('发送给:', size=12))
+        target_combo = QComboBox()
+        target_combo.addItems(['用户（所有设备）', '指定设备', '试用设备'])
+        target_row.addWidget(target_combo)
+        target_row.addStretch()
+        layout.addLayout(target_row)
+        
+        # 消息内容
+        msg_input = QTextEdit()
+        msg_input.setPlaceholderText('输入消息内容...')
+        layout.addWidget(msg_input)
+        
+        # 按钮
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        cancel = QPushButton('取消')
+        cancel.clicked.connect(dialog.reject)
+        btn_row.addWidget(cancel)
+        send = QPushButton('发送')
+        send.setStyleSheet(f'background-color: {ACCENT}; color: white; border: none; border-radius: {RADIUS_MD}px; padding: 8px 20px;')
+        send.clicked.connect(dialog.accept)
+        btn_row.addWidget(send)
+        layout.addLayout(btn_row)
+        
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            text = msg_input.toPlainText().strip()
+            if not text:
+                QMessageBox.warning(self, '提示', '消息内容不能为空')
+                return
+            
+            import json
+            from utils.sync_manager import sync_pull_from_remote, sync_push_to_remote
+            
+            # 拉取用户数据
+            ok, content, _ = sync_pull_from_remote('users', f'{username}.json', repo_type='log')
+            if not ok:
+                QMessageBox.warning(self, '错误', '无法拉取用户数据')
+                return
+            
+            user = json.loads(content)
+            now_str = self._now_iso()
+            
+            msg_entry = {
+                'text': text,
+                'sent_at': now_str,
+                'from': 'developer',
+                'target': target_combo.currentText(),
+            }
+            
+            user.setdefault('messages', []).append(msg_entry)
+            user['updated_at'] = now_str
+            
+            files = {f'{username}.json': json.dumps(user, ensure_ascii=False, indent=2)}
+            success, _, errors = sync_push_to_remote('users', files, f'msg: to {username}', repo_type='log')
+            
+            if success:
+                self._account_log.append(f'[{self._now()}] 已向 {username} 发送消息')
+                QMessageBox.information(self, '成功', '消息已发送')
+            else:
+                QMessageBox.warning(self, '失败', f'推送失败: {errors}')
 
     def _now_iso(self):
         """返回ISO格式当前时间"""
