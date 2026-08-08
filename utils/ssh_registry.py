@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""
+r"""
 SSH 密钥注册表管理模块
 
 安全策略：
@@ -244,6 +244,84 @@ def _cleanup_temp_key():
         _temp_key_file = None
 
 
+def _set_key_file_permissions_win(path):
+    """
+    在 Windows 上设置密钥文件权限，确保只有当前用户可读写。
+    OpenSSH 对密钥文件权限要求严格：如果有其他用户可读，会拒绝使用。
+
+    策略（多级回退）：
+      1. icacls（全路径，不依赖 PATH）
+      2. PowerShell Set-Acl
+      3. os.chmod（最后兜底）
+    """
+    import subprocess
+
+    # 获取当前用户标识（优先 USERNAME 环境变量，无需子进程）
+    username = os.environ.get('USERNAME', '')
+    system_root = os.environ.get('SystemRoot', r'C:\Windows')
+    icacls_exe = os.path.join(system_root, 'System32', 'icacls.exe')
+    whoami_exe = os.path.join(system_root, 'System32', 'whoami.exe')
+
+    # 尝试获取完整 user@domain 格式
+    full_user = ''
+    try:
+        r = subprocess.run([whoami_exe], capture_output=True, text=True, timeout=5)
+        if r.returncode == 0:
+            full_user = r.stdout.strip()
+    except Exception:
+        pass
+    if not full_user:
+        full_user = username
+
+    # --- 方案 1: icacls ---
+    icacls_ok = False
+    try:
+        if full_user:
+            r1 = subprocess.run(
+                [icacls_exe, path, '/inheritance:r',
+                 '/grant:r', f'{full_user}:(R,W)'],
+                capture_output=True, text=True, timeout=5
+            )
+            if r1.returncode == 0:
+                r2 = subprocess.run(
+                    [icacls_exe, path, '/remove:g', 'SYSTEM', 'Administrators',
+                     'Everyone', 'Users'],
+                    capture_output=True, text=True, timeout=5
+                )
+                icacls_ok = True
+    except Exception as e:
+        logger.warning(f'[SSH注册表] icacls 设置权限失败: {e}')
+
+    # --- 方案 2: PowerShell Set-Acl（icacls 失败时回退）---
+    if not icacls_ok:
+        try:
+            ps_script = (
+                f'$path = "{path}"; '
+                f'$user = "{full_user or username}"; '
+                '$acl = Get-Acl $path; '
+                '$acl.SetAccessRuleProtection($true, $false); '
+                '$rule = New-Object System.Security.AccessControl.FileSystemAccessRule('
+                '$user, "Read,Write", "None", "None", "Allow"); '
+                '$acl.SetAccessRule($rule); '
+                'Set-Acl -Path $path -AclObject $acl'
+            )
+            r = subprocess.run(
+                ['powershell', '-NoProfile', '-Command', ps_script],
+                capture_output=True, text=True, timeout=10
+            )
+            if r.returncode == 0:
+                icacls_ok = True
+        except Exception as e:
+            logger.warning(f'[SSH注册表] PowerShell 设置权限失败: {e}')
+
+    # --- 方案 3: os.chmod 兜底 ---
+    if not icacls_ok:
+        try:
+            os.chmod(path, 0o600)
+        except Exception:
+            pass
+
+
 def get_ssh_key_file() -> str:
     """
     获取用于 SSH 操作的临时密钥文件路径。
@@ -276,17 +354,7 @@ def get_ssh_key_file() -> str:
 
     # 设置文件权限（仅当前用户可读写）
     if sys.platform == 'win32':
-        try:
-            import subprocess
-            username = os.environ.get('USERNAME', '')
-            if username:
-                subprocess.run(
-                    ['icacls', path, '/inheritance:r',
-                     f'/grant:r', f'{username}:(R)'],
-                    capture_output=True, timeout=5
-                )
-        except Exception:
-            pass
+        _set_key_file_permissions_win(path)
     else:
         try:
             os.chmod(path, 0o600)
@@ -296,8 +364,19 @@ def get_ssh_key_file() -> str:
     _temp_key_file = path
     atexit.register(_cleanup_temp_key)
 
-    logger.debug(f'[SSH注册表] 临时密钥文件已创建: {path}')
-    return path
+    # Windows: 转换为短路径（8.3），避免路径中的空格导致 dulwich/ssh 解析问题
+    if sys.platform == 'win32':
+        try:
+            import ctypes
+            buf = ctypes.create_unicode_buffer(260)
+            n = ctypes.windll.kernel32.GetShortPathNameW(path, buf, 260)
+            if n > 0 and n < 260:
+                _temp_key_file = buf.value
+        except Exception:
+            pass
+
+    logger.debug(f'[SSH注册表] 临时密钥文件已创建: {_temp_key_file}')
+    return _temp_key_file
 
 
 def get_ssh_command(base_command: str = None) -> str:
@@ -318,7 +397,10 @@ def get_ssh_command(base_command: str = None) -> str:
 
     key_file = get_ssh_key_file()
     if key_file:
-        return f"{base_command} -i \"{key_file}\""
+        # 不使用引号：dulwich 在 Windows 上用 shlex.split(posix=False) 会把引号
+        # 保留为路径字面字符，导致 SSH 找不到密钥文件。
+        # 已通过 GetShortPathNameW 转换为短路径，避免空格问题。
+        return f"{base_command} -i {key_file}"
     return base_command
 
 
@@ -384,4 +466,123 @@ def deploy_key(private_key_path: str, public_key_path: str = None):
         return False
     except Exception as e:
         logger.error(f'[SSH注册表] 部署密钥失败: {e}')
+        return False
+
+
+# ============================================================
+# 自动部署：首次运行时从加密密钥包部署到注册表
+# ============================================================
+
+# 密钥包加密的盐值和密钥材料（与 tools/prepare_ssh_key.py 保持一致）
+_BUNDLE_SALT = b'LiaoranSSHKey2024_GokeShaolichen_DeployKey_v3'
+_BUNDLE_KEY_MATERIAL = b'l1aoran_ssh_deploy_key_f8a2c6e4b9d1'
+
+
+def _derive_bundle_fernet_key():
+    """派生 Fernet 密钥（与 prepare_ssh_key.py 一致）"""
+    import base64
+    import hashlib
+    raw = hashlib.pbkdf2_hmac('sha256', _BUNDLE_KEY_MATERIAL, _BUNDLE_SALT,
+                              iterations=100000, dklen=32)
+    return base64.urlsafe_b64encode(raw)
+
+
+def _find_key_bundle():
+    """
+    查找加密密钥包文件 ssh_key.bin。
+
+    搜索顺序：
+      1. 打包环境：可执行文件同目录 / _MEIPASS 下的 assets/ssh_key.bin
+      2. 开发环境：项目根目录下的 assets/ssh_key.bin
+
+    Returns:
+        密钥包文件路径，未找到返回 None
+    """
+    candidates = []
+
+    if getattr(sys, 'frozen', False):
+        base = os.path.dirname(sys.executable)
+        candidates.append(os.path.join(base, 'assets', 'ssh_key.bin'))
+        candidates.append(os.path.join(base, '_internal', 'assets', 'ssh_key.bin'))
+        meipass = getattr(sys, '_MEIPASS', None)
+        if meipass:
+            candidates.append(os.path.join(meipass, 'assets', 'ssh_key.bin'))
+    else:
+        module_dir = os.path.dirname(os.path.abspath(__file__))
+        project_root = os.path.dirname(module_dir)
+        candidates.append(os.path.join(project_root, 'assets', 'ssh_key.bin'))
+        candidates.append(os.path.join(os.getcwd(), 'assets', 'ssh_key.bin'))
+
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    return None
+
+
+def auto_deploy_from_bundle():
+    """
+    首次运行自动部署：从加密密钥包解密私钥并存储到注册表。
+
+    流程：
+      1. 检查注册表是否已有密钥 → 有则跳过（清理残留包）
+      2. 查找 ssh_key.bin 加密密钥包
+      3. Fernet 解密获取私钥
+      4. store_ssh_key() 存储到注册表（DPAPI 加密）
+      5. 安全删除密钥包文件
+
+    此函数在 main.py 启动时调用，失败不影响程序运行。
+
+    Returns:
+        True 表示已部署或已有密钥，False 表示未部署
+    """
+    try:
+        # 1. 已有密钥则跳过
+        if has_ssh_key():
+            logger.debug('[SSH配发] 注册表已有密钥，跳过自动部署')
+            # 清理可能残留的密钥包
+            bundle = _find_key_bundle()
+            if bundle:
+                _secure_delete(bundle)
+            return True
+
+        # 2. 查找密钥包
+        bundle_path = _find_key_bundle()
+        if not bundle_path:
+            logger.debug('[SSH配发] 未找到密钥包，跳过自动部署（回退到 ~/.ssh/）')
+            return False
+
+        logger.info(f'[SSH配发] 发现密钥包: {bundle_path}')
+
+        # 3. 读取并解密
+        import json
+        import base64
+
+        with open(bundle_path, 'rb') as f:
+            bundle_data = f.read()
+
+        bundle = json.loads(bundle_data.decode('utf-8'))
+
+        if bundle.get('version') != 1:
+            logger.error(f'[SSH配发] 不支持的密钥包版本: {bundle.get("version")}')
+            return False
+
+        encrypted_priv = base64.b64decode(bundle['encrypted_priv'])
+        public_key = bundle.get('public_key', '').encode('utf-8') if bundle.get('public_key') else b''
+
+        from cryptography.fernet import Fernet
+        fernet = Fernet(_derive_bundle_fernet_key())
+        private_key_data = fernet.decrypt(encrypted_priv)
+
+        # 4. 存储到注册表
+        if store_ssh_key(private_key_data, public_key):
+            logger.info('[SSH配发] SSH 密钥已部署到注册表（DPAPI 加密）')
+            # 5. 安全删除密钥包
+            _secure_delete(bundle_path)
+            return True
+        else:
+            logger.error('[SSH配发] 部署到注册表失败')
+            return False
+
+    except Exception as e:
+        logger.warning(f'[SSH配发] 自动部署异常: {type(e).__name__}: {e}')
         return False

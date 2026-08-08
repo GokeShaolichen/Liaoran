@@ -1,11 +1,11 @@
 {
-  "version": "3.1.0",
+  "version": "3.1.1",
   "status": "release",
   "download_url": "",
   "download_url_backup": "",
   "package_hash": "",
   "package_size": 0,
-  "release_notes": "v3.1.0 正式版",
+  "release_notes": "第三代 正式版",
   "force_update": false,
   "min_version": "3.0.0",
   "deprecated_versions": []

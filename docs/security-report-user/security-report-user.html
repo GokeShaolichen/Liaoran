@@ -98,14 +98,14 @@ footer {
 <header>
   <h1>了然 v3.1.0 安全性审查报告</h1>
   <div class="subtitle">用户版 - 面向普通用户的安全说明</div>
-  <div class="meta">审查日期: 2026-06-20 | 本项目由 Trae SOLO CN 辅助完成</div>
+  <div class="meta">审查日期: 2026-07-31 | 本项目由 Trae SOLO CN 辅助完成</div>
 </header>
 
 <div class="section">
   <h2>一、总体安全状况</h2>
   <div class="status-box status-good">
     <h4>安全等级: 良好</h4>
-    <p>了然成绩分析系统经过安全性审查，整体安全状况良好。系统采用本地SQLite数据库存储，数据完全保存在您的电脑上，不会上传到任何远程服务器。系统已实施多项安全措施保护您的数据。</p>
+    <p>了然成绩分析系统经过安全性审查，整体安全状况良好。系统采用本地SQLite数据库存储，数据完全保存在您的电脑上，通过 Git 远程仓库（GitCode/Gitee）自动同步。系统已实施多项安全措施保护您的数据。</p>
   </div>
 </div>
 
@@ -114,10 +114,10 @@ footer {
 
   <h3>1. 数据存储安全</h3>
   <div class="status-box status-good">
-    <h4>本地存储，不上传云端</h4>
+    <h4>本地存储，通过 Git 远程仓库自动同步</h4>
     <ul>
       <li>所有学生成绩数据保存在您电脑本地的SQLite数据库中</li>
-      <li>数据不会上传到任何远程服务器或云端</li>
+      <li>数据可通过 Git 远程仓库（GitCode/Gitee）自动同步备份</li>
       <li>您完全控制自己的数据</li>
     </ul>
   </div>
@@ -126,7 +126,7 @@ footer {
   <div class="status-box status-good">
     <h4>bcrypt哈希加密</h4>
     <ul>
-      <li>开发者密码使用 bcrypt 算法哈希存储，而非明文保存</li>
+      <li>所有用户密码均使用 bcrypt 算法哈希存储，而非明文保存</li>
       <li>即使有人获取程序文件，也无法直接看到密码</li>
       <li>登录时通过安全哈希验证，而非明文比较</li>
     </ul>
@@ -200,7 +200,7 @@ footer {
     <h4>您的隐私受保护</h4>
     <ul>
       <li>了然不会收集任何个人信息</li>
-      <li>不会将数据发送到远程服务器</li>
+      <li>数据通过 Git 远程仓库同步时，请确保仓库访问权限设置正确</li>
       <li>不会追踪您的使用行为</li>
       <li>所有数据保存在本地，您可随时删除</li>
     </ul>

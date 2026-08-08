@@ -119,7 +119,7 @@ footer {
 <header>
   <h1>了然 v3.1.0 安全性审查报告</h1>
   <div class="subtitle">开发者版 - 技术安全分析</div>
-  <div class="meta">审查日期: 2026-06-20 | 本项目由 Trae SOLO CN 辅助完成</div>
+  <div class="meta">审查日期: 2026-07-31 | 本项目由 Trae SOLO CN 辅助完成</div>
 </header>
 
 <div class="section">
@@ -153,10 +153,10 @@ _validate_table(table)  # 表名校验
 _validate_columns('exams', ['name', 'date', 'grade'])  # 列名校验</code></pre>
   </div>
 
-  <h3>风险2: 开发者密码明文存储</h3>
-  <div class="status-box status-bad">
-    <h4>严重 | config.py:56</h4>
-    <p>密码明文硬编码在源码中，任何人获取源码即可登录开发者模式。</p>
+  <h3>风险2: 开发者密码明文存储 [已修复]</h3>
+  <div class="status-box status-good">
+    <h4>已修复 | config.py:56</h4>
+    <p>密码已改用 bcrypt 哈希存储，不再硬编码明文。</p>
     <pre><code># 修复前
 DEVELOPER_PASSWORD = '985211...'
 
@@ -168,10 +168,10 @@ def verify_developer_password(password: str) -> bool:
     return bcrypt.checkpw(password.encode(), DEVELOPER_PASSWORD_HASH.encode())</code></pre>
   </div>
 
-  <h3>风险3: 明文密码比较</h3>
-  <div class="status-box status-bad">
-    <h4>严重 | login_screen.py:258</h4>
-    <p>登录时直接比较明文密码。</p>
+  <h3>风险3: 明文密码比较 [已修复]</h3>
+  <div class="status-box status-good">
+    <h4>已修复 | login_screen.py:258</h4>
+    <p>登录已改为 bcrypt 哈希验证，不再比较明文密码。</p>
     <pre><code># 修复前
 if password != config.DEVELOPER_PASSWORD:
 
@@ -179,11 +179,10 @@ if password != config.DEVELOPER_PASSWORD:
 if not config.verify_developer_password(password):</code></pre>
   </div>
 
-  <h3>风险4: 密码哈希存储风险</h3>
-  <div class="status-box status-bad">
-    <h4>严重 | database.py:1173-1178</h4>
-    <p>add_user 接收 password_hash 参数，但调用方可能传入明文。</p>
-    <p><strong>建议</strong>: 在 add_user 内部进行 bcrypt 哈希，不接收外部哈希值。</p>
+  <h3>风险4: 密码哈希存储风险 [已修复]</h3>
+  <div class="status-box status-good">
+    <h4>已修复 | database.py:1173-1178</h4>
+    <p>add_user 已在内部进行 bcrypt 哈希处理，不再接收外部哈希值。</p>
   </div>
 </div>
 
@@ -267,7 +266,7 @@ def verify_developer_password(password: str) -> bool:
     <table>
       <tr><th>风险类型</th><th>数量</th><th>已修复</th><th>待修复</th></tr>
       <tr><td>SQL注入</td><td>11</td><td>11</td><td>0</td></tr>
-      <tr><td>密码安全</td><td>4</td><td>3</td><td>1</td></tr>
+      <tr><td>密码安全</td><td>4</td><td>4</td><td>0</td></tr>
       <tr><td>敏感信息泄露</td><td>6</td><td>0</td><td>6</td></tr>
       <tr><td>访问控制</td><td>5</td><td>0</td><td>5</td></tr>
       <tr><td>输入过滤</td><td>4</td><td>0</td><td>4</td></tr>
@@ -281,7 +280,6 @@ def verify_developer_password(password: str) -> bool:
   <div class="status-box status-info">
     <h4>优先修复清单</h4>
     <ol>
-      <li><strong>P0</strong>: add_user 内部进行密码哈希，不接收外部哈希值</li>
       <li><strong>P1</strong>: 日志中过滤敏感信息（学生姓名、密码等）</li>
       <li><strong>P1</strong>: 数据库层增加权限校验</li>
       <li><strong>P1</strong>: 用户输入添加 sanitize</li>

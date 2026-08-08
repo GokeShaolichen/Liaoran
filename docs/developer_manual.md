@@ -107,7 +107,7 @@ def get_base_path() -> str
 
 def get_app_data_path() -> str
     """
-    获取应用数据存储路径，跨平台兼容
+    获取应用数据存储路径（仅支持 Windows 10/11）
     返回: str - 数据存储路径
     异常处理: 路径创建失败时返回当前目录
     """
@@ -963,7 +963,7 @@ class SecurityManager:
 
     def hash_password(self, password: str) -> str
         """
-        密码哈希（SHA-256）
+        密码哈希（bcrypt）
         """
 
     def verify_password(self, password: str, hashed: str) -> bool
@@ -1464,23 +1464,10 @@ def main() -> None
 pip install -r requirements.txt
 ```
 
-### PyInstaller打包（Windows/Linux/macOS）
+### PyInstaller打包（Windows）
 
 ```bash
-# Windows
 pyinstaller --onefile --windowed --name="了然" --icon=icon.ico main.py
-
-# Linux
-pyinstaller --onefile --windowed --name="了然" main.py
-
-# macOS
-pyinstaller --onefile --windowed --name="了然" --icon=icon.icns main.py
-```
-
-### Buildozer打包（Android）
-
-```bash
-buildozer android debug deploy run
 ```
 
 ---

@@ -457,6 +457,13 @@ def main():
     print(f"  成绩分析系统")
     print(f"{'='*60}")
 
+    # SSH 密钥自动部署（首次运行时从加密密钥包部署到注册表）
+    try:
+        from utils.ssh_registry import auto_deploy_from_bundle
+        auto_deploy_from_bundle()
+    except Exception:
+        pass  # 部署失败不影响程序运行，回退到 ~/.ssh/ 默认行为
+
     # 尝试启动GUI
     if GUI_AVAILABLE and GUI_MODULE:
         print("[提示] 图形界面可用，正在启动...")

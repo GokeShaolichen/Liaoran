@@ -1,24 +1,32 @@
 ========================================
-了然 (Liaoran) - 打包说明总览
+了然 (Liaoran) - 第三代 - 打包说明总览
 ========================================
 
 项目结构：
 packaging/
 ├── windows/          # Windows 打包脚本
+│   ├── build_windows.bat     PyInstaller 打包
+│   └── build_installer.bat   一键构建（PyInstaller + Advanced Installer）
 ├── linux/            # Linux 打包脚本
 └── android/          # Android 打包脚本
 
 各平台打包环境要求：
 
-Windows 和 Android 打包：
+Windows 打包：
 - 在 Windows 10 上进行打包
-- 需要 Python 3.12+
-- Android 需要额外安装 Java JDK
+- 需要 Python 3.13+
+- Advanced Installer 21.6（生成安装包）
+- PyInstaller 打包脚本位于 .venv\pack_liaoran.py
 
 Linux 打包：
 - 在 KylinOS (银河麒麟) 上进行打包
-- 需要 Python 3.12+
+- 需要 Python 3.13+
 - 可以打包为可执行文件或 DEB 包
+
+Android 打包：
+- 在 Windows 10 上进行打包
+- 需要 Python 3.13+
+- Android 需要额外安装 Java JDK
 
 打包步骤：
 

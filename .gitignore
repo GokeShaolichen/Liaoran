@@ -24,6 +24,10 @@ beta/
 # 敏感配置
 remote_config.py
 
+# SSH 密钥包（加密后仍不上云）
+ssh_key.bin
+assets/ssh_key.bin
+
 # 开发者工具包依赖（不上云，反作弊）
 dev_toolkit/requirements.txt
 
@@ -44,3 +48,28 @@ logs/
 # 临时文件
 *.tmp
 *.bak
+
+# PyInstaller 构建输出
+Liaoran/
+输出/
+
+# Trae 内部文件
+.trae-html-share-packages/
+
+# Advanced Installer 缓存和临时文件
+aips/了然-cache/
+aips/了然-SetupFiles/
+aips/Prerequisites/
+aips/*_backup_*.aip
+
+# SSH 公钥（不进仓库）
+ssh_ed25519.pub
+
+# 激活码本地数据（通过 activation 分支管理，不进 master）
+dev_toolkit/codes/
+
+# 临时文档
+docs/新建 RTF 文档.rtf
+
+# 打包安装器
+packaging/windows/build_installer.bat

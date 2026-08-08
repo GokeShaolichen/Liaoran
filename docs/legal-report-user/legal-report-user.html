@@ -101,18 +101,18 @@ footer {
 <header>
   <h1>了然 v3.1.0 合法性审查报告</h1>
   <div class="subtitle">用户版 - 法律合规说明</div>
-  <div class="meta">审查日期: 2026-06-20 | 本项目由 Trae SOLO CN 辅助完成</div>
+  <div class="meta">审查日期: 2026-07-31 | 本项目由 Trae SOLO CN 辅助完成</div>
 </header>
 
 <div class="section">
   <h2>一、软件许可声明</h2>
   <div class="status-box status-info">
     <h4>开源许可</h4>
-    <p>了然成绩分析系统采用开源许可证发布，用户可自由使用、修改和分发。具体许可证类型请查看项目根目录下的 LICENSE 文件。</p>
+    <p>了然成绩分析系统采用 Liaoran License（基于 MIT 附加限制）发布，用户可在遵守许可证条款的前提下使用和修改。具体许可证全文请查看项目根目录下的 LICENSE 文件。</p>
     <ul>
       <li>允许个人和教育机构免费使用</li>
       <li>允许修改源代码以适应特定需求</li>
-      <li>允许在非商业场景下自由分发</li>
+      <li>分发时须保留原始版权声明和许可证文本</li>
     </ul>
   </div>
 </div>
@@ -135,10 +135,10 @@ footer {
 
   <h3>2. 数据存储方式</h3>
   <div class="status-box status-good">
-    <h4>本地存储，不上传云端</h4>
+    <h4>本地存储，通过 Git 远程仓库自动同步</h4>
     <ul>
       <li>所有数据保存在用户电脑本地SQLite数据库中</li>
-      <li>数据不会上传到任何远程服务器</li>
+      <li>数据可通过 Git 远程仓库（GitCode/Gitee）自动同步备份</li>
       <li>不会与第三方共享数据</li>
       <li>用户完全控制自己的数据</li>
     </ul>
@@ -199,6 +199,7 @@ footer {
       <li><strong>合法使用</strong>: 仅将软件用于合法的教育目的</li>
       <li><strong>隐私保护</strong>: 尊重学生隐私，不将成绩数据用于非教育目的</li>
       <li><strong>AI评价审核</strong>: AI生成的评价需经教师审核后使用</li>
+      <li><strong>远程同步</strong>: 如使用 Git 同步功能，请确保远程仓库访问权限设置正确，避免数据泄露</li>
     </ul>
   </div>
 </div>

@@ -1,8 +1,8 @@
 # 了然 v3.1.0 第四轮逐行审计报告
 
 > 本项目由 Trae SOLO CN 辅助完成
-> 审计时间: 2026-06-20
-> 审计范围: ai_module.py, chart_generator.py, workflow_screen.py, database.py, login_screen.py, config.py
+> 审计时间: 2026-07-31
+> 审查范围: ai_module.py, chart_generator.py, workflow_screen.py, database.py, login_screen.py, config.py（未覆盖用户账户、消息、激活码、数据同步等模块）
 
 ---
 

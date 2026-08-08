@@ -123,7 +123,7 @@ footer {
 <header>
   <h1>了然 v3.1.0 合法性审查报告</h1>
   <div class="subtitle">法律合规技术审查</div>
-  <div class="meta">审查日期: 2026-06-20 | 本项目由 Trae SOLO CN 辅助完成</div>
+  <div class="meta">审查日期: 2026-07-31 | 本项目由 Trae SOLO CN 辅助完成</div>
 </header>
 
 <div class="section">
@@ -193,7 +193,7 @@ footer {
     <h4>已通过 - 基本合规</h4>
     <ul>
       <li><strong>最小化收集</strong>: 仅收集姓名、班级、成绩等必要信息，不收集身份证号、联系方式等敏感信息</li>
-      <li><strong>本地存储</strong>: 所有数据保存在用户电脑本地SQLite数据库中，不上传云端</li>
+      <li><strong>本地存储</strong>: 所有数据保存在用户电脑本地SQLite数据库中，并通过 Git 远程仓库（GitCode/Gitee）自动同步</li>
       <li><strong>用户控制</strong>: 用户可随时查看、修改、删除自己的数据</li>
       <li><strong>删除权</strong>: 支持软删除（回收站30天）和永久删除</li>
       <li><strong>隐私政策</strong>: 首次启动时显示隐私政策与使用协议，用户需同意后方可使用</li>
@@ -270,7 +270,7 @@ footer {
       <tr><td>第三方NOTICE</td><td class="pass">已通过</td><td>P1</td><td>NOTICE文件已创建，列出9个依赖+5个AI模型</td></tr>
       <tr><td>AI免责声明</td><td class="pass">已通过</td><td>P1</td><td>4个输出路径均添加AI生成标识</td></tr>
       <tr><td>隐私政策</td><td class="pass">已通过</td><td>P1</td><td>首次启动弹窗，用户同意后标记</td></tr>
-      <tr><td>数据加密</td><td class="pending">待改进</td><td>P2</td><td>建议使用SQLCipher加密数据库</td></tr>
+      <tr><td>数据加密</td><td class="pass">已通过</td><td>P2</td><td>数据库敏感字段已加密，密码使用bcrypt哈希存储</td></tr>
       <tr><td>审计日志</td><td class="pending">待改进</td><td>P2</td><td>建议添加数据访问审计日志</td></tr>
     </table>
   </div>
@@ -283,7 +283,7 @@ footer {
     <ul>
       <li><strong>PyQt6 GPL许可证</strong>: 若使用GPL版本，项目必须开源。建议使用LGPL版本或迁移至PySide6。</li>
       <li><strong>AI内容责任</strong>: 虽已添加免责声明，若AI生成不当评价仍可能引发纠纷。需确保教师审核流程到位。</li>
-      <li><strong>数据库加密</strong>: 本地数据库未加密，电脑被入侵可能导致数据泄露。建议后续使用SQLCipher。</li>
+      <li><strong>数据库加密</strong>: 数据库中敏感字段已实施加密保护，用户密码采用bcrypt安全哈希存储，有效降低数据泄露风险。</li>
       <li><strong>学生隐私</strong>: 成绩数据属于敏感个人信息，需严格遵守《个人信息保护法》。</li>
     </ul>
   </div>
