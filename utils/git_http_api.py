@@ -42,7 +42,13 @@ _LIST_TIMEOUT = 20
 _DEFAULT_AUTHOR = b"Liaoran Sync Bot <liaoran-bot@users.noreply.gitcode.com>"
 
 # SSH 命令模板：自动接受新主机密钥 + 批处理模式（无交互）
-_SSH_COMMAND = "ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes"
+# 优先使用注册表中的密钥（DPAPI 加密），回退到 ~/.ssh/ 默认行为
+try:
+    from utils.ssh_registry import get_ssh_command, setup_ssh_env as _reg_setup_ssh
+    _SSH_COMMAND = get_ssh_command()
+except ImportError:
+    _SSH_COMMAND = "ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes"
+    _reg_setup_ssh = None
 
 
 # ============================================================
@@ -75,29 +81,35 @@ def _setup_ssh():
     """配置 SSH 环境，确保 dulwich 通过 SSH 访问远程仓库时：
        - 自动接受未知主机密钥（StrictHostKeyChecking=accept-new）
        - 不进入交互式密码/主机确认（BatchMode=yes），缺失密钥时直接报错而非挂起。
+       - 优先使用注册表中的 DPAPI 加密密钥，回退到 ~/.ssh/ 默认行为。
 
     说明：dulwich 的 porcelain 层不会自动读取 GIT_SSH_COMMAND 环境变量，
     因此本模块在调用 porcelain.clone / porcelain.push 时会显式传入 ssh_command
     参数；同时这里也设置环境变量，便于系统 git 或其它工具复用同一配置。
     """
-    os.environ.setdefault('GIT_SSH_COMMAND', _SSH_COMMAND)
-    os.environ.setdefault('GIT_SSH', _SSH_COMMAND)
-    # Windows 下确保使用系统 OpenSSH 客户端（Windows 10+ 自带）
-    if sys.platform == 'win32':
-        # 尝试定位 ssh.exe（Windows 10+ 自带 OpenSSH）
-        system32 = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32')
-        openssh = os.path.join(system32, 'OpenSSH')
-        ssh_exe = os.path.join(openssh, 'ssh.exe')
-        if os.path.exists(ssh_exe):
-            if openssh not in os.environ.get('PATH', ''):
-                os.environ['PATH'] = openssh + os.pathsep + os.environ.get('PATH', '')
-        else:
-            # OpenSSH 不在默认位置，尝试 PATH 中查找
-            if not shutil.which('ssh'):
-                logger.warning(
-                    "[SSH] 未找到 ssh.exe：写入操作（推送日志/激活码）将不可用。"
-                    "请通过「设置 > 应用 > 可选功能」安装 OpenSSH 客户端。"
-                )
+    # 优先使用注册表密钥管理
+    if _reg_setup_ssh:
+        _reg_setup_ssh()
+        # 更新全局 SSH 命令（可能包含 -i 参数指向注册表解密的临时密钥文件）
+        global _SSH_COMMAND
+        _SSH_COMMAND = get_ssh_command()
+    else:
+        os.environ.setdefault('GIT_SSH_COMMAND', _SSH_COMMAND)
+        os.environ.setdefault('GIT_SSH', _SSH_COMMAND)
+        # Windows 下确保使用系统 OpenSSH 客户端（Windows 10+ 自带）
+        if sys.platform == 'win32':
+            system32 = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32')
+            openssh = os.path.join(system32, 'OpenSSH')
+            ssh_exe = os.path.join(openssh, 'ssh.exe')
+            if os.path.exists(ssh_exe):
+                if openssh not in os.environ.get('PATH', ''):
+                    os.environ['PATH'] = openssh + os.pathsep + os.environ.get('PATH', '')
+            else:
+                if not shutil.which('ssh'):
+                    logger.warning(
+                        "[SSH] 未找到 ssh.exe：写入操作（推送日志/激活码）将不可用。"
+                        "请通过「设置 > 应用 > 可选功能」安装 OpenSSH 客户端。"
+                    )
 
 
 _fix_ssl_certs()

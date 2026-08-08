@@ -24,15 +24,20 @@ import config
 
 logger = logging.getLogger(config.APP_NAME)
 
-# SSH 推送 URL（不含凭证，凭证由 ~/.ssh/ 密钥文件提供）
+# SSH 推送 URL（不含凭证，凭证由注册表 DPAPI 加密密钥提供）
 try:
     import remote_config
     _PUSH_URL = getattr(remote_config, 'LOG_SSH_URL', '') or getattr(remote_config, 'LOG_REPO_URL', '')
 except Exception:
     _PUSH_URL = getattr(config, 'LOG_UPLOAD_REPO_URL', '')
 
-# SSH 命令模板：自动接受新主机密钥 + 批处理模式
-_SSH_COMMAND = "ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes"
+# SSH 命令模板：优先使用注册表密钥，回退到 ~/.ssh/ 默认行为
+try:
+    from utils.ssh_registry import get_ssh_command, setup_ssh_env as _reg_setup_ssh
+    _SSH_COMMAND = get_ssh_command()
+except ImportError:
+    _SSH_COMMAND = "ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes"
+    _reg_setup_ssh = None
 
 
 def _sanitize_url(url):
@@ -139,9 +144,14 @@ class LogUploader:
         import urllib3
         urllib3.disable_warnings()
 
-        # 设置 SSH 环境
-        os.environ.setdefault('GIT_SSH_COMMAND', _SSH_COMMAND)
-        os.environ.setdefault('GIT_SSH', _SSH_COMMAND)
+        # 设置 SSH 环境（优先注册表密钥）
+        if _reg_setup_ssh:
+            _reg_setup_ssh()
+            global _SSH_COMMAND
+            _SSH_COMMAND = get_ssh_command()
+        else:
+            os.environ.setdefault('GIT_SSH_COMMAND', _SSH_COMMAND)
+            os.environ.setdefault('GIT_SSH', _SSH_COMMAND)
 
         log_repo_dir = os.path.join(config.APP_DATA_PATH, '_log_repo')
         git_dir = os.path.join(log_repo_dir, '.git')
@@ -182,9 +192,12 @@ class LogUploader:
         import urllib3
         urllib3.disable_warnings()
 
-        # 设置 SSH 环境
-        os.environ.setdefault('GIT_SSH_COMMAND', _SSH_COMMAND)
-        os.environ.setdefault('GIT_SSH', _SSH_COMMAND)
+        # 设置 SSH 环境（优先注册表密钥）
+        if _reg_setup_ssh:
+            _reg_setup_ssh()
+        else:
+            os.environ.setdefault('GIT_SSH_COMMAND', _SSH_COMMAND)
+            os.environ.setdefault('GIT_SSH', _SSH_COMMAND)
 
         # 收集要上传的日志文件
         log_files = self._collect_log_files()
