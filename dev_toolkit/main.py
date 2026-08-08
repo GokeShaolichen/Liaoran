@@ -7,7 +7,6 @@
 import sys
 import os
 import json
-import threading
 import tempfile
 import shutil
 import fnmatch
@@ -187,7 +186,7 @@ from activation_manager import (
     delete_code, CODES_DIR, assign_trial_code, get_available_trial_count,
     generate_trial_codes
 )
-from git_sync import push_codes, pull_codes, _git_run, REMOTE_URL_WITH_TOKEN, BRANCH_NAME
+from git_sync import push_codes, pull_codes, _git_run, _get_push_url, BRANCH_NAME
 
 
 # ============================================================
@@ -230,8 +229,22 @@ class DevToolkitWindow(QMainWindow):
         self._filter_type = "all"  # 当前筛选类型
         self._displayed_codes = []  # 当前表格中显示的激活码列表（过滤后）
         self._push_pulse_count = 0  # 推送按钮脉冲动画计数器
+        self._operation_records = []  # 本地操作记录（不上云）
 
         self._init_ui()
+
+        # 加载历史操作记录
+        self._load_operation_records()
+        # 将历史记录回放到日志区域
+        for record in self._operation_records[-100:]:
+            time_str = record.get('time', '')[:19].replace('T', ' ')[11:]
+            action = record.get('action', '')
+            detail = record.get('detail', '')
+            if detail:
+                self._account_log.append(f'[{time_str}] {action} | {detail}')
+            else:
+                self._account_log.append(f'[{time_str}] {action}')
+
         self._load_all_codes()
         self._refresh_table()
 
@@ -448,13 +461,13 @@ class DevToolkitWindow(QMainWindow):
 
         # ---- 表格区 ----
         self._table = QTableWidget()
-        self._table.setColumnCount(9)
+        self._table.setColumnCount(10)
         self._table.setHorizontalHeaderLabels([
-            "激活码", "类型", "状态", "是否已使用", "描述", "设备名",
+            "", "激活码", "类型", "状态", "是否已使用", "描述", "设备名",
             "激活时间", "过期时间", "创建时间"
         ])
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self._table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._table.setAlternatingRowColors(True)
         self._table.verticalHeader().setVisible(False)
@@ -466,19 +479,21 @@ class DevToolkitWindow(QMainWindow):
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(5, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(6, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(7, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(8, QHeaderView.ResizeMode.Interactive)
-        self._table.setColumnWidth(0, 100)
-        self._table.setColumnWidth(1, 70)
-        self._table.setColumnWidth(2, 80)
-        self._table.setColumnWidth(3, 90)
-        self._table.setColumnWidth(5, 140)
-        self._table.setColumnWidth(6, 160)
+        header.setSectionResizeMode(9, QHeaderView.ResizeMode.Interactive)
+        self._table.setColumnWidth(0, 36)
+        self._table.setColumnWidth(1, 100)
+        self._table.setColumnWidth(2, 70)
+        self._table.setColumnWidth(3, 80)
+        self._table.setColumnWidth(4, 90)
+        self._table.setColumnWidth(6, 140)
         self._table.setColumnWidth(7, 160)
         self._table.setColumnWidth(8, 160)
+        self._table.setColumnWidth(9, 160)
 
         # 表格样式
         self._table.setStyleSheet(f"""
@@ -538,6 +553,30 @@ class DevToolkitWindow(QMainWindow):
         # ---- 底部操作区 ----
         bottom_layout = QHBoxLayout()
         bottom_layout.setSpacing(8)
+
+        # 全选/取消全选/反选
+        self._btn_select_all = create_chinese_button(
+            "全选", font_size=12, height=34
+        )
+        self._btn_select_all.clicked.connect(lambda: self._code_select_all(True))
+        bottom_layout.addWidget(self._btn_select_all)
+
+        self._btn_deselect_all = create_chinese_button(
+            "取消全选", font_size=12, height=34
+        )
+        self._btn_deselect_all.clicked.connect(lambda: self._code_select_all(False))
+        bottom_layout.addWidget(self._btn_deselect_all)
+
+        self._btn_invert_select = create_chinese_button(
+            "反选", font_size=12, height=34
+        )
+        self._btn_invert_select.clicked.connect(self._code_invert_selection)
+        bottom_layout.addWidget(self._btn_invert_select)
+
+        # 分隔
+        sep = QLabel('  ')
+        sep.setFixedWidth(8)
+        bottom_layout.addWidget(sep)
 
         self._btn_toggle = create_chinese_button(
             "启用/停用", font_size=13, height=38
@@ -817,7 +856,7 @@ class DevToolkitWindow(QMainWindow):
                 # 克隆 updater 分支
                 try:
                     import remote_config as _rc
-                    _push_url = getattr(_rc, 'REMOTE_URL_WITH_TOKEN', '') or getattr(_rc, 'REMOTE_URL', '')
+                    _push_url = getattr(_rc, 'REMOTE_SSH_URL', '') or getattr(_rc, 'REMOTE_URL', '')
                 except Exception:
                     _push_url = ''
                 if not _push_url:
@@ -902,7 +941,7 @@ class DevToolkitWindow(QMainWindow):
 
         try:
             import remote_config as _rc
-            push_url = getattr(_rc, 'REMOTE_URL_WITH_TOKEN', '') or getattr(_rc, 'REMOTE_URL', '')
+            push_url = getattr(_rc, 'REMOTE_SSH_URL', '') or getattr(_rc, 'REMOTE_URL', '')
             if not push_url:
                 QMessageBox.warning(self, '错误', '未配置远程仓库地址')
                 return
@@ -1263,6 +1302,27 @@ class DevToolkitWindow(QMainWindow):
         # 操作按钮行
         btn_row = QHBoxLayout()
 
+        # 全选/取消全选/反选
+        btn_select_all = QPushButton('全选')
+        btn_select_all.setStyleSheet(f'background-color: {BG_CARD}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER}; border-radius: {RADIUS_MD}px; padding: 8px 12px; font-size: 12px;')
+        btn_select_all.clicked.connect(lambda: self._user_select_all(True))
+        btn_row.addWidget(btn_select_all)
+
+        btn_deselect_all = QPushButton('取消全选')
+        btn_deselect_all.setStyleSheet(f'background-color: {BG_CARD}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER}; border-radius: {RADIUS_MD}px; padding: 8px 12px; font-size: 12px;')
+        btn_deselect_all.clicked.connect(lambda: self._user_select_all(False))
+        btn_row.addWidget(btn_deselect_all)
+
+        btn_invert = QPushButton('反选')
+        btn_invert.setStyleSheet(f'background-color: {BG_CARD}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER}; border-radius: {RADIUS_MD}px; padding: 8px 12px; font-size: 12px;')
+        btn_invert.clicked.connect(self._user_invert_selection)
+        btn_row.addWidget(btn_invert)
+
+        # 分隔
+        sep = QLabel('  ')
+        sep.setFixedWidth(6)
+        btn_row.addWidget(sep)
+
         btn_refresh = QPushButton('刷新用户列表')
         btn_refresh.setStyleSheet(f'background-color: {ACCENT}; color: white; border: none; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
         btn_refresh.clicked.connect(self._account_refresh)
@@ -1298,7 +1358,7 @@ class DevToolkitWindow(QMainWindow):
         btn_authinfo.clicked.connect(self._account_download_auth)
         btn_row.addWidget(btn_authinfo)
 
-        btn_send_msg = QPushButton('发送消息')
+        btn_send_msg = QPushButton('批量发送消息')
         btn_send_msg.setStyleSheet(f'background-color: {BG_CARD}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER}; border-radius: {RADIUS_MD}px; padding: 8px 16px;')
         btn_send_msg.clicked.connect(self._account_send_message)
         btn_row.addWidget(btn_send_msg)
@@ -1312,14 +1372,14 @@ class DevToolkitWindow(QMainWindow):
         layout.addWidget(self._account_log)
 
         # 用户表格
-        self._account_table = QTableWidget(0, 8)
+        self._account_table = QTableWidget(0, 9)
         self._account_table.setHorizontalHeaderLabels(
-            ['用户名', '显示名', '状态', '激活码', '设备数', '标记', '注册时间', '未读消息']
+            ['', '用户名', '显示名', '状态', '激活码', '设备数', '标记', '注册时间', '未读消息']
         )
         self._account_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self._account_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._account_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self._account_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self._account_table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self._account_table.verticalHeader().setVisible(False)
         layout.addWidget(self._account_table)
 
@@ -1346,12 +1406,43 @@ class DevToolkitWindow(QMainWindow):
         return tab
 
     def _get_selected_username(self):
-        """获取当前选中行对应的用户名"""
+        """获取当前选中行对应的用户名（列1）"""
         row = self._account_table.currentRow()
         if row < 0:
             return None
-        item = self._account_table.item(row, 0)
+        item = self._account_table.item(row, 1)
         return item.text() if item else None
+
+    def _get_checked_usernames(self):
+        """获取所有勾选的用户名列表"""
+        usernames = []
+        for row in range(self._account_table.rowCount()):
+            item = self._account_table.item(row, 0)
+            if item and item.checkState() == Qt.CheckState.Checked:
+                name_item = self._account_table.item(row, 1)
+                if name_item:
+                    usernames.append(name_item.text())
+        return usernames
+
+    def _user_select_all(self, checked):
+        """用户表格全选/取消全选"""
+        state = Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
+        for row in range(self._account_table.rowCount()):
+            item = self._account_table.item(row, 0)
+            if item:
+                item.setCheckState(state)
+
+    def _user_invert_selection(self):
+        """用户表格反选"""
+        for row in range(self._account_table.rowCount()):
+            item = self._account_table.item(row, 0)
+            if item:
+                new_state = (
+                    Qt.CheckState.Unchecked
+                    if item.checkState() == Qt.CheckState.Checked
+                    else Qt.CheckState.Checked
+                )
+                item.setCheckState(new_state)
 
     def _account_refresh(self):
         """刷新用户列表"""
@@ -1373,17 +1464,25 @@ class DevToolkitWindow(QMainWindow):
                 row = self._account_table.rowCount()
                 self._account_table.insertRow(row)
 
-                self._account_table.setItem(row, 0, QTableWidgetItem(user.get('username', '')))
-                self._account_table.setItem(row, 1, QTableWidgetItem(user.get('display_name', '')))
-                self._account_table.setItem(row, 2, QTableWidgetItem(user.get('status', 'active')))
-                self._account_table.setItem(row, 3, QTableWidgetItem(user.get('activation_code', '')))
-                self._account_table.setItem(row, 4, QTableWidgetItem(str(len(user.get('devices', [])))))
-                self._account_table.setItem(row, 5, QTableWidgetItem('是' if user.get('marked', False) else ''))
-                self._account_table.setItem(row, 6, QTableWidgetItem(
+                # 复选框
+                check_item = QTableWidgetItem()
+                check_item.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+                check_item.setCheckState(Qt.CheckState.Unchecked)
+                self._account_table.setItem(row, 0, check_item)
+
+                self._account_table.setItem(row, 1, QTableWidgetItem(user.get('username', '')))
+                self._account_table.setItem(row, 2, QTableWidgetItem(user.get('display_name', '')))
+                self._account_table.setItem(row, 3, QTableWidgetItem(user.get('status', 'active')))
+                self._account_table.setItem(row, 4, QTableWidgetItem(user.get('activation_code', '')))
+                self._account_table.setItem(row, 5, QTableWidgetItem(str(len(user.get('devices', [])))))
+                self._account_table.setItem(row, 6, QTableWidgetItem('是' if user.get('marked', False) else ''))
+                self._account_table.setItem(row, 7, QTableWidgetItem(
                     user.get('created_at', '')[:10] if user.get('created_at') else ''
                 ))
-                msg_count = len(user.get('messages', []))
-                self._account_table.setItem(row, 7, QTableWidgetItem(str(msg_count)))
+                msgs = user.get('messages', [])
+                unread = sum(1 for m in msgs if not m.get('read', False))
+                total = len(msgs)
+                self._account_table.setItem(row, 8, QTableWidgetItem(f'{unread}/{total}'))
             except Exception:
                 pass
 
@@ -1398,7 +1497,11 @@ class DevToolkitWindow(QMainWindow):
         if not ok or not content:
             return False, '用户不存在'
 
-        user = json.loads(content)
+        try:
+            user = json.loads(content)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            QMessageBox.warning(self, '错误', '数据格式损坏，无法解析')
+            return False, '数据格式损坏，无法解析'
         user.update(updates)
         user['updated_at'] = self._now_iso()
 
@@ -1432,7 +1535,11 @@ class DevToolkitWindow(QMainWindow):
             QMessageBox.warning(self, '错误', '无法拉取用户数据')
             return
 
-        user = json.loads(content)
+        try:
+            user = json.loads(content)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            QMessageBox.warning(self, '错误', '数据格式损坏，无法解析')
+            return
         user['password_hash'] = UserManager._hash_password(pwd)
         user['updated_at'] = self._now_iso()
 
@@ -1488,7 +1595,11 @@ class DevToolkitWindow(QMainWindow):
             QMessageBox.warning(self, '错误', '无法拉取用户数据')
             return
 
-        user = json.loads(content)
+        try:
+            user = json.loads(content)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            QMessageBox.warning(self, '错误', '数据格式损坏，无法解析')
+            return
         code = user.get('activation_code', '')
         if not code:
             QMessageBox.warning(self, '错误', '该用户无激活码')
@@ -1504,7 +1615,11 @@ class DevToolkitWindow(QMainWindow):
         # 停用激活码
         ok_c, code_content, _ = sync_pull_from_remote('activation', f'{code}.json')
         if ok_c and code_content:
-            code_data = json.loads(code_content)
+            try:
+                code_data = json.loads(code_content)
+            except (json.JSONDecodeError, TypeError, ValueError):
+                QMessageBox.warning(self, '错误', '数据格式损坏，无法解析')
+                return
             code_data['active'] = False
             code_files = {f'{code}.json': json.dumps(code_data, ensure_ascii=False, indent=2)}
             sync_push_to_remote('activation', code_files, f'admin: deactivate {code}')
@@ -1532,7 +1647,11 @@ class DevToolkitWindow(QMainWindow):
             QMessageBox.warning(self, '错误', '无法拉取用户数据')
             return
 
-        user = json.loads(content)
+        try:
+            user = json.loads(content)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            QMessageBox.warning(self, '错误', '数据格式损坏，无法解析')
+            return
         if reason.strip():
             user['marked'] = True
             user['mark_reason'] = reason.strip()
@@ -1572,8 +1691,12 @@ class DevToolkitWindow(QMainWindow):
             'JSON文件 (*.json)'
         )
         if path:
-            with open(path, 'w', encoding='utf-8') as f:
-                f.write(content)
+            try:
+                with open(path, 'w', encoding='utf-8') as f:
+                    f.write(content)
+            except (IOError, PermissionError) as e:
+                QMessageBox.warning(self, '错误', f'保存失败: {e}')
+                return
             self._account_log.append(f'[{self._now()}] 已下载 {username} 的数据到 {path}')
 
     def _account_download_auth(self):
@@ -1591,7 +1714,11 @@ class DevToolkitWindow(QMainWindow):
             QMessageBox.warning(self, '错误', '无法拉取用户数据')
             return
 
-        user = json.loads(content)
+        try:
+            user = json.loads(content)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            QMessageBox.warning(self, '错误', '数据格式损坏，无法解析')
+            return
         auth_info = {
             'username': user.get('username'),
             'display_name': user.get('display_name'),
@@ -1614,8 +1741,12 @@ class DevToolkitWindow(QMainWindow):
             'JSON文件 (*.json)'
         )
         if path:
-            with open(path, 'w', encoding='utf-8') as f:
-                json.dump(auth_info, f, ensure_ascii=False, indent=2)
+            try:
+                with open(path, 'w', encoding='utf-8') as f:
+                    json.dump(auth_info, f, ensure_ascii=False, indent=2)
+            except (IOError, PermissionError) as e:
+                QMessageBox.warning(self, '错误', f'保存失败: {e}')
+                return
             self._account_log.append(f'[{self._now()}] 已下载 {username} 的认证信息')
 
     def _account_data_reader(self):
@@ -1644,24 +1775,50 @@ class DevToolkitWindow(QMainWindow):
             QMessageBox.warning(self, '错误', f'读取失败: {e}')
 
     def _account_send_message(self):
-        """向用户/设备/试用设备发送消息"""
-        from PyQt6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QTextEdit, QPushButton, QComboBox
+        """向用户/设备/试用设备发送消息（支持批量）"""
+        from PyQt6.QtWidgets import (
+            QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
+            QTextEdit, QPushButton, QComboBox, QCheckBox, QFileDialog,
+            QListWidget, QListWidgetItem, QAbstractItemView,
+        )
         from utils.font_helpers import ACCENT, BG_CARD, BORDER, RADIUS_MD, create_chinese_label as create_label
-        
-        username = self._get_selected_username()
-        if not username:
-            QMessageBox.warning(self, '提示', '请先选择一个用户')
-            return
-        
+        import base64
+
+        # 收集目标用户：勾选的 + 如果没勾选就用当前选中行
+        target_users = self._get_checked_usernames()
+        if not target_users:
+            username = self._get_selected_username()
+            if not username:
+                QMessageBox.warning(self, '提示', '请先选择或勾选用户')
+                return
+            target_users = [username]
+
+        is_batch = len(target_users) > 1
+
         dialog = QDialog(self)
-        dialog.setWindowTitle('发送消息')
-        dialog.setFixedSize(480, 400)
-        
+        dialog.setWindowTitle(f'批量发送消息 ({len(target_users)} 个用户)' if is_batch else '发送消息')
+        dialog.setFixedSize(520, 560)
+
         layout = QVBoxLayout(dialog)
         layout.setSpacing(12)
         layout.setContentsMargins(24, 24, 24, 24)
+
+        if is_batch:
+            names_display = ', '.join(target_users[:5])
+            if len(target_users) > 5:
+                names_display += f' 等 {len(target_users)} 人'
+            layout.addWidget(create_label(f'向 {names_display} 发送消息', size=14, bold=True))
+        else:
+            layout.addWidget(create_label(f'向 {target_users[0]} 发送消息', size=14, bold=True))
         
-        layout.addWidget(create_label(f'向 {username} 发送消息', size=14, bold=True))
+        # 消息类型
+        type_row = QHBoxLayout()
+        type_row.addWidget(create_label('消息类型:', size=12))
+        type_combo = QComboBox()
+        type_combo.addItems(['信息', '通知 - 普通', '通知 - 强制'])
+        type_row.addWidget(type_combo)
+        type_row.addStretch()
+        layout.addLayout(type_row)
         
         # 目标类型
         target_row = QHBoxLayout()
@@ -1673,9 +1830,57 @@ class DevToolkitWindow(QMainWindow):
         layout.addLayout(target_row)
         
         # 消息内容
+        layout.addWidget(create_label('消息内容:', size=12))
         msg_input = QTextEdit()
         msg_input.setPlaceholderText('输入消息内容...')
+        msg_input.setMinimumHeight(180)
         layout.addWidget(msg_input)
+        
+        # 图片列表
+        layout.addWidget(create_label('插入图片（可选）:', size=12))
+        image_list = QListWidget()
+        image_list.setFixedHeight(80)
+        image_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        layout.addWidget(image_list)
+        
+        # 图片操作按钮
+        img_btn_row = QHBoxLayout()
+        add_img_btn = QPushButton('添加图片')
+        img_btn_row.addWidget(add_img_btn)
+        remove_img_btn = QPushButton('移除选中')
+        img_btn_row.addWidget(remove_img_btn)
+        img_btn_row.addStretch()
+        layout.addLayout(img_btn_row)
+        
+        # 存储图片数据
+        image_data_list = []  # list of (filename, base64_data)
+        
+        def add_image():
+            paths, _ = QFileDialog.getOpenFileNames(
+                dialog, '选择图片', '', '图片文件 (*.png *.jpg *.jpeg *.gif *.bmp)'
+            )
+            for path in paths:
+                try:
+                    with open(path, 'rb') as f:
+                        data = f.read()
+                    if len(data) > 2 * 1024 * 1024:  # 单张图片最大 2MB
+                        QMessageBox.warning(dialog, '提示', f'{os.path.basename(path)} 超过2MB，已跳过')
+                        continue
+                    fname = os.path.basename(path)
+                    b64 = base64.b64encode(data).decode('ascii')
+                    image_data_list.append((fname, b64))
+                    QListWidgetItem(fname, image_list)
+                except Exception as e:
+                    QMessageBox.warning(dialog, '错误', f'{path} 读取失败: {e}')
+        
+        def remove_image():
+            row = image_list.currentRow()
+            if row >= 0 and row < len(image_data_list):
+                image_list.takeItem(row)
+                del image_data_list[row]
+        
+        add_img_btn.clicked.connect(add_image)
+        remove_img_btn.clicked.connect(remove_image)
         
         # 按钮
         btn_row = QHBoxLayout()
@@ -1694,42 +1899,138 @@ class DevToolkitWindow(QMainWindow):
             if not text:
                 QMessageBox.warning(self, '提示', '消息内容不能为空')
                 return
-            
+
+            # 解析消息类型
+            type_text = type_combo.currentText()
+            if type_text == '信息':
+                msg_type = 'info'
+                msg_subtype = ''
+            elif type_text == '通知 - 普通':
+                msg_type = 'notification'
+                msg_subtype = 'regular'
+            else:  # 通知 - 强制
+                msg_type = 'notification'
+                msg_subtype = 'mandatory'
+
             import json
             from utils.sync_manager import sync_pull_from_remote, sync_push_to_remote
-            
-            # 拉取用户数据
-            ok, content, _ = sync_pull_from_remote('users', f'{username}.json', repo_type='log')
-            if not ok:
-                QMessageBox.warning(self, '错误', '无法拉取用户数据')
-                return
-            
-            user = json.loads(content)
+
+            # 构建图片列表
+            images = []
+            for fname, b64 in image_data_list:
+                images.append({
+                    'filename': fname,
+                    'data': b64,
+                })
+
+            success_count = 0
+            fail_list = []
             now_str = self._now_iso()
-            
-            msg_entry = {
-                'text': text,
-                'sent_at': now_str,
-                'from': 'developer',
-                'target': target_combo.currentText(),
-            }
-            
-            user.setdefault('messages', []).append(msg_entry)
-            user['updated_at'] = now_str
-            
-            files = {f'{username}.json': json.dumps(user, ensure_ascii=False, indent=2)}
-            success, _, errors = sync_push_to_remote('users', files, f'msg: to {username}', repo_type='log')
-            
-            if success:
-                self._account_log.append(f'[{self._now()}] 已向 {username} 发送消息')
-                QMessageBox.information(self, '成功', '消息已发送')
+
+            for username in target_users:
+                try:
+                    ok, content, _ = sync_pull_from_remote('users', f'{username}.json', repo_type='log')
+                    if not ok:
+                        fail_list.append(f'{username}(拉取失败)')
+                        continue
+
+                    try:
+                        user = json.loads(content)
+                    except (json.JSONDecodeError, TypeError, ValueError):
+                        fail_list.append(f'{username}(数据格式损坏)')
+                        continue
+
+                    msg_entry = {
+                        'text': text,
+                        'sent_at': now_str,
+                        'from': 'developer',
+                        'target': target_combo.currentText(),
+                        'type': msg_type,
+                        'subtype': msg_subtype,
+                        'read': False,
+                        'images': images,
+                    }
+
+                    user.setdefault('messages', []).append(msg_entry)
+                    user['updated_at'] = now_str
+
+                    files = {f'{username}.json': json.dumps(user, ensure_ascii=False, indent=2)}
+                    success, _, errors = sync_push_to_remote('users', files, f'msg: to {username}', repo_type='log')
+
+                    if success:
+                        success_count += 1
+                    else:
+                        fail_list.append(f'{username}(推送失败)')
+                except Exception as e:
+                    fail_list.append(f'{username}({e})')
+
+            # 记录操作
+            self._add_operation_record(
+                f'批量发送{type_text}消息 {success_count}/{len(target_users)}',
+                ', '.join(target_users)
+            )
+
+            if fail_list:
+                result_text = f'成功发送 {success_count}/{len(target_users)} 个用户\n\n失败列表:\n' + '\n'.join(fail_list)
+                QMessageBox.warning(self, '发送完成（部分失败）', result_text)
             else:
-                QMessageBox.warning(self, '失败', f'推送失败: {errors}')
+                QMessageBox.information(self, '发送成功',
+                    f'已向 {success_count} 个用户发送{type_text}消息')
 
     def _now_iso(self):
         """返回ISO格式当前时间"""
         from datetime import datetime
         return datetime.now().isoformat()
+
+    def _now(self):
+        """返回当前时间字符串 HH:MM:SS"""
+        from datetime import datetime
+        return datetime.now().strftime('%H:%M:%S')
+
+    def _add_operation_record(self, action, detail=''):
+        """记录操作到操作记录列表和日志区域
+        
+        Args:
+            action: 操作描述
+            detail: 操作详情（可选）
+        """
+        record = {
+            'time': self._now_iso(),
+            'action': action,
+            'detail': detail,
+        }
+        self._operation_records.append(record)
+        # 同时写入日志区域
+        if detail:
+            self._account_log.append(f'[{self._now()}] {action} | {detail}')
+        else:
+            self._account_log.append(f'[{self._now()}] {action}')
+        # 自动保存到本地文件
+        self._save_operation_records()
+
+    def _save_operation_records(self):
+        """保存操作记录到本地文件（不上云）"""
+        try:
+            import appdirs
+            data_dir = os.path.join(appdirs.user_data_dir('Liaoran'), 'dev_toolkit')
+            os.makedirs(data_dir, exist_ok=True)
+            record_file = os.path.join(data_dir, 'operation_records.json')
+            with open(record_file, 'w', encoding='utf-8') as f:
+                json.dump(self._operation_records[-500:], f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+
+    def _load_operation_records(self):
+        """加载本地操作记录"""
+        try:
+            import appdirs
+            data_dir = os.path.join(appdirs.user_data_dir('Liaoran'), 'dev_toolkit')
+            record_file = os.path.join(data_dir, 'operation_records.json')
+            if os.path.exists(record_file):
+                with open(record_file, 'r', encoding='utf-8') as f:
+                    self._operation_records = json.load(f)
+        except Exception:
+            self._operation_records = []
 
     # ---- 日志仓库 Tab ----
 
@@ -1872,7 +2173,8 @@ class DevToolkitWindow(QMainWindow):
         self._not_pushed = set()
 
         # 尝试获取远程激活码列表，对比出本地新建的
-        if not REMOTE_URL_WITH_TOKEN:
+        _remote_url = _get_push_url()
+        if not _remote_url:
             return
 
         try:
@@ -1880,7 +2182,7 @@ class DevToolkitWindow(QMainWindow):
             try:
                 ok, out, err = _git_run([
                     'clone', '--depth=1', '--branch', BRANCH_NAME,
-                    '--single-branch', REMOTE_URL_WITH_TOKEN, tmp_dir
+                    '--single-branch', _remote_url, tmp_dir
                 ], timeout=15)
                 if ok:
                     remote_codes_dir = os.path.join(tmp_dir, 'dev_toolkit', 'codes')
@@ -1984,6 +2286,12 @@ class DevToolkitWindow(QMainWindow):
         self._displayed_codes = filtered
 
         for row, code_data in enumerate(filtered):
+            # 复选框
+            check_item = QTableWidgetItem()
+            check_item.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+            check_item.setCheckState(Qt.CheckState.Unchecked)
+            self._table.setItem(row, 0, check_item)
+
             # 激活码
             item = QTableWidgetItem(code_data.get('code', ''))
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -1991,7 +2299,7 @@ class DevToolkitWindow(QMainWindow):
             font.setBold(True)
             item.setFont(font)
             item.setForeground(QColor(TEXT_PRIMARY))
-            self._table.setItem(row, 0, item)
+            self._table.setItem(row, 1, item)
 
             # 类型
             code_type = code_data.get('type')
@@ -2004,7 +2312,7 @@ class DevToolkitWindow(QMainWindow):
             item = QTableWidgetItem(type_text)
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item.setForeground(QColor(type_color))
-            self._table.setItem(row, 1, item)
+            self._table.setItem(row, 2, item)
 
             # 状态
             is_active = code_data.get('active', True)
@@ -2013,7 +2321,7 @@ class DevToolkitWindow(QMainWindow):
             item = QTableWidgetItem(status_text)
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item.setForeground(QColor(status_color))
-            self._table.setItem(row, 2, item)
+            self._table.setItem(row, 3, item)
 
             # 是否已使用
             is_used = code_data.get('used', False)
@@ -2022,34 +2330,33 @@ class DevToolkitWindow(QMainWindow):
             item = QTableWidgetItem(used_text)
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item.setForeground(QColor(used_color))
-            self._table.setItem(row, 3, item)
+            self._table.setItem(row, 4, item)
 
             # 描述
             desc = code_data.get('description') or '-'
             item = QTableWidgetItem(str(desc))
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item.setForeground(QColor(TEXT_MUTED))
-            self._table.setItem(row, 4, item)
+            self._table.setItem(row, 5, item)
 
             # 设备名
             device = code_data.get('device_name') or '-'
             item = QTableWidgetItem(str(device))
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item.setForeground(QColor(TEXT_SECONDARY))
-            self._table.setItem(row, 5, item)
+            self._table.setItem(row, 6, item)
 
             # 激活时间
             activated_at = code_data.get('activated_at') or '-'
             if activated_at and activated_at != '-':
                 try:
-                    # 截取到分钟
                     activated_at = activated_at[:16].replace('T', ' ')
                 except Exception:
                     pass
             item = QTableWidgetItem(str(activated_at))
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item.setForeground(QColor(TEXT_SECONDARY))
-            self._table.setItem(row, 6, item)
+            self._table.setItem(row, 7, item)
 
             # 过期时间
             expires_at = code_data.get('expires_at') or '-'
@@ -2061,7 +2368,7 @@ class DevToolkitWindow(QMainWindow):
             item = QTableWidgetItem(str(expires_at))
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item.setForeground(QColor(TEXT_SECONDARY))
-            self._table.setItem(row, 7, item)
+            self._table.setItem(row, 8, item)
 
             # 创建时间
             created = code_data.get('created') or '-'
@@ -2073,7 +2380,7 @@ class DevToolkitWindow(QMainWindow):
             item = QTableWidgetItem(str(created))
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item.setForeground(QColor(TEXT_SECONDARY))
-            self._table.setItem(row, 8, item)
+            self._table.setItem(row, 9, item)
 
         self._update_stats()
 
@@ -2100,11 +2407,41 @@ class DevToolkitWindow(QMainWindow):
         self._stats_label.setText(text)
 
     def _get_selected_code(self):
-        """获取当前选中行的激活码字符串"""
+        """获取当前选中行的激活码字符串（向后兼容，返回第一个选中项）"""
         row = self._table.currentRow()
         if row < 0 or row >= len(self._displayed_codes):
             return None
         return self._displayed_codes[row].get('code')
+
+    def _get_checked_codes(self):
+        """获取所有勾选的激活码列表"""
+        codes = []
+        for row in range(self._table.rowCount()):
+            item = self._table.item(row, 0)
+            if item and item.checkState() == Qt.CheckState.Checked:
+                if row < len(self._displayed_codes):
+                    codes.append(self._displayed_codes[row].get('code'))
+        return codes
+
+    def _code_select_all(self, checked):
+        """全选/取消全选"""
+        state = Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
+        for row in range(self._table.rowCount()):
+            item = self._table.item(row, 0)
+            if item:
+                item.setCheckState(state)
+
+    def _code_invert_selection(self):
+        """反选"""
+        for row in range(self._table.rowCount()):
+            item = self._table.item(row, 0)
+            if item:
+                new_state = (
+                    Qt.CheckState.Unchecked
+                    if item.checkState() == Qt.CheckState.Checked
+                    else Qt.CheckState.Checked
+                )
+                item.setCheckState(new_state)
 
     # ---- 事件处理 ----
 
@@ -2167,54 +2504,73 @@ class DevToolkitWindow(QMainWindow):
                 QMessageBox.critical(self, "生成失败", f"错误: {str(e)}")
 
     def _on_toggle_active(self):
-        """启用/停用激活码"""
-        code = self._get_selected_code()
-        if not code:
-            QMessageBox.warning(self, "提示", "请先选择一个激活码")
-            return
+        """启用/停用激活码（支持批量）"""
+        checked_codes = self._get_checked_codes()
+        if not checked_codes:
+            code = self._get_selected_code()
+            if not code:
+                QMessageBox.warning(self, "提示", "请先选择或勾选激活码")
+                return
+            checked_codes = [code]
 
-        code_data = get_code(code)
-        if not code_data:
-            QMessageBox.warning(self, "错误", "未找到该激活码")
+        # 判断操作：以第一个的状态为准
+        first_code_data = get_code(checked_codes[0])
+        if not first_code_data:
+            QMessageBox.warning(self, "错误", f"未找到激活码 {checked_codes[0]}")
             return
-
-        current_active = code_data.get('active', True)
-        new_active = not current_active
+        new_active = not first_code_data.get('active', True)
         action = "启用" if new_active else "停用"
 
         reply = QMessageBox.question(
             self, "确认操作",
-            f"确定要{action}激活码 [{code}] 吗？",
+            f"确定要{action} {len(checked_codes)} 个激活码吗？",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
         if reply == QMessageBox.StandardButton.Yes:
-            if set_active(code, new_active):
-                self._current_codes = load_all_codes()
-                self._refresh_table(self._search_input.text(), self._filter_type)
-                QMessageBox.information(self, "操作成功", f"已{action}激活码 [{code}]")
-            else:
-                QMessageBox.critical(self, "操作失败", "修改状态失败")
+            success_count = 0
+            for code in checked_codes:
+                if set_active(code, new_active):
+                    success_count += 1
+                else:
+                    self._account_log.append(f'[{self._now()}] {action}失败: {code}')
+            self._current_codes = load_all_codes()
+            self._refresh_table(self._search_input.text(), self._filter_type)
+            self._add_operation_record(
+                f'批量{action} {success_count}/{len(checked_codes)} 个激活码',
+                ', '.join(checked_codes)
+            )
+            QMessageBox.information(self, "操作完成",
+                f"成功{action} {success_count}/{len(checked_codes)} 个激活码")
 
     def _on_delete(self):
-        """删除激活码"""
-        code = self._get_selected_code()
-        if not code:
-            QMessageBox.warning(self, "提示", "请先选择一个激活码")
-            return
+        """删除激活码（支持批量）"""
+        checked_codes = self._get_checked_codes()
+        if not checked_codes:
+            code = self._get_selected_code()
+            if not code:
+                QMessageBox.warning(self, "提示", "请先选择或勾选激活码")
+                return
+            checked_codes = [code]
 
         reply = QMessageBox.question(
             self, "确认删除",
-            f"确定要删除激活码 [{code}] 吗？\n此操作不可撤销！",
+            f"确定要删除 {len(checked_codes)} 个激活码吗？\n此操作不可撤销！",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
         if reply == QMessageBox.StandardButton.Yes:
-            if delete_code(code):
-                self._not_pushed.discard(code)
-                self._current_codes = load_all_codes()
-                self._refresh_table(self._search_input.text(), self._filter_type)
-                QMessageBox.information(self, "删除成功", f"已删除激活码 [{code}]")
-            else:
-                QMessageBox.critical(self, "删除失败", "删除激活码失败")
+            success_count = 0
+            for code in checked_codes:
+                if delete_code(code):
+                    self._not_pushed.discard(code)
+                    success_count += 1
+            self._current_codes = load_all_codes()
+            self._refresh_table(self._search_input.text(), self._filter_type)
+            self._add_operation_record(
+                f'批量删除 {success_count}/{len(checked_codes)} 个激活码',
+                ', '.join(checked_codes)
+            )
+            QMessageBox.information(self, "删除完成",
+                f"成功删除 {success_count}/{len(checked_codes)} 个激活码")
 
     def _on_view_detail(self):
         """查看激活码详情"""
@@ -2429,7 +2785,11 @@ class DevToolkitWindow(QMainWindow):
             QMessageBox.information(self, "提示", "请先选择一个试用激活码")
             return
 
-        code = self._table.item(row, 0).text()
+        item = self._table.item(row, 0)
+        if not item:
+            QMessageBox.information(self, "提示", "请先选择一个试用激活码")
+            return
+        code = item.text()
         if not code.startswith('#'):
             QMessageBox.information(self, "提示", "仅试用激活码支持转正式操作")
             return
@@ -3096,7 +3456,7 @@ class LogRepoDialog(QDialog):
             log_url = ""
             try:
                 import remote_config
-                log_url = getattr(remote_config, 'LOG_REPO_URL_WITH_TOKEN', '')
+                log_url = getattr(remote_config, 'LOG_SSH_URL', '') or getattr(remote_config, 'LOG_REPO_URL', '')
             except Exception:
                 pass
 
@@ -3195,7 +3555,7 @@ class LogRepoDialog(QDialog):
             log_url = ""
             try:
                 import remote_config
-                log_url = getattr(remote_config, 'LOG_REPO_URL_WITH_TOKEN', '')
+                log_url = getattr(remote_config, 'LOG_SSH_URL', '') or getattr(remote_config, 'LOG_REPO_URL', '')
             except Exception:
                 pass
 
@@ -3300,7 +3660,7 @@ class LogRepoDialog(QDialog):
             log_url = ""
             try:
                 import remote_config
-                log_url = getattr(remote_config, 'LOG_REPO_URL_WITH_TOKEN', '')
+                log_url = getattr(remote_config, 'LOG_SSH_URL', '') or getattr(remote_config, 'LOG_REPO_URL', '')
             except Exception:
                 pass
 

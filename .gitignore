@@ -24,6 +24,9 @@ beta/
 # 敏感配置
 remote_config.py
 
+# 开发者工具包依赖（不上云，反作弊）
+dev_toolkit/requirements.txt
+
 # 加密算法（不上云）
 crypto/
 

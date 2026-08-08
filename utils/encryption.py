@@ -9,7 +9,12 @@
 
 import os
 import json
-from cryptography.fernet import Fernet
+try:
+    from cryptography.fernet import Fernet
+    _CRYPTO_AVAILABLE = True
+except ImportError:
+    _CRYPTO_AVAILABLE = False
+    Fernet = None
 
 import config
 
@@ -21,6 +26,8 @@ class EncryptionManager:
     """
     
     def __init__(self, key_file=None):
+        if not _CRYPTO_AVAILABLE:
+            raise RuntimeError('cryptography 库不可用，无法初始化加密管理器')
         if key_file is None:
             key_file = config.ENCRYPTION_KEY_FILE
         self.key_file = key_file

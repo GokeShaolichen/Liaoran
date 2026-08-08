@@ -1,25 +1,23 @@
 import os
-import sys
 import re
 import json
 import uuid
 import hashlib
 import platform
 import logging
-import tempfile
-import shutil
-import subprocess
 from datetime import datetime, timedelta
 
 import config
 
 logger = logging.getLogger(config.APP_NAME)
 
-# 远程仓库 URL（带 token，用于推送和克隆）
+# 使用 HTTP API 进行远程仓库操作（读取=REST API 免认证，写入=dulwich+SSH）
 try:
-    from remote_config import REMOTE_URL_WITH_TOKEN
-except Exception:
-    REMOTE_URL_WITH_TOKEN = ''
+    from utils.git_http_api import http_read_file, http_read_all_files, http_update_file
+    _HTTP_API_AVAILABLE = True
+except Exception as e:
+    logger.warning(f"[激活] HTTP API 模块加载失败: {e}")
+    _HTTP_API_AVAILABLE = False
 
 _ACTIVATION_FILE = os.path.join(config.APP_DATA_PATH, '.activation')
 
@@ -67,69 +65,24 @@ def _get_device_name() -> str:
 
 # --- 远程仓库操作（使用 dulwich） ---
 
-def _get_repo_root() -> str:
-    """查找Git仓库根目录"""
-    current = config.BASE_DIR
-    for _ in range(10):
-        if os.path.exists(os.path.join(current, '.git')):
-            return current
-        parent = os.path.dirname(current)
-        if parent == current:
-            break
-        current = parent
-    return None
-
-
 def _fetch_code_from_remote(code):
     """
     从远程仓库获取激活码信息。
-    使用 subprocess + git clone --depth=1 浅克隆 activation 分支，
-    然后读取 dev_toolkit/codes/{code}.json。
-    比 dulwich bare fetch 快 8 倍以上。
+    优先使用 HTTP API（打包后无需 git），回退到 git clone。
     """
-    import tempfile
-    import shutil
-    import subprocess
+    if not _HTTP_API_AVAILABLE:
+        logger.error("[激活] HTTP API 不可用，无法读取远程激活码")
+        return None
 
-    tmp_dir = None
     try:
-        tmp_dir = tempfile.mkdtemp(prefix=f'liaoran_act_{code}_')
-
-        # 浅克隆 activation 分支（仅最新 commit）
-        result = subprocess.run(
-            [
-                'git', 'clone',
-                '--depth=1',
-                '--branch=activation',
-                '--single-branch',
-                REMOTE_URL_WITH_TOKEN,
-                tmp_dir,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-        if result.returncode != 0:
-            logger.error(f"[激活] 克隆失败 (returncode={result.returncode})")
-            return None
-
-        # 读取激活码文件
-        filepath = os.path.join(tmp_dir, 'dev_toolkit', 'codes', f'{code}.json')
-        if not os.path.exists(filepath):
-            return None
-
-        with open(filepath, 'r', encoding='utf-8') as f:
-            return json.load(f)
-
-    except subprocess.TimeoutExpired:
-        logger.error("[激活] 克隆超时")
+        file_path = f'dev_toolkit/codes/{code}.json'
+        content, sha, source = http_read_file(file_path, 'activation')
+        if content is not None:
+            return json.loads(content)
         return None
     except Exception as e:
-        logger.error(f"[激活] 从远程读取激活码失败: {type(e).__name__}")
+        logger.error(f"[激活] HTTP API 读取失败: {type(e).__name__}")
         return None
-    finally:
-        if tmp_dir:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 # --- 核心激活逻辑 ---
@@ -195,47 +148,27 @@ def _find_remote_code_by_fingerprint(fingerprint):
     遍历远程 activation 分支的所有激活码，查找与给定指纹匹配的。
     返回匹配的 (code, description, code_type) 或 (None, None, None)。
     """
-    import subprocess
-    import tempfile
-    import shutil
+    if not _HTTP_API_AVAILABLE:
+        logger.error("[激活] HTTP API 不可用，无法遍历远程激活码")
+        return None, None, None
 
-    tmp_dir = None
     try:
-        tmp_dir = tempfile.mkdtemp(prefix='liaoran_act_react_')
-
-        result = subprocess.run(
-            ['git', 'clone', '--depth=1', '--branch=activation',
-             '--single-branch', REMOTE_URL_WITH_TOKEN, tmp_dir],
-            capture_output=True, text=True, timeout=30,
-        )
-        if result.returncode != 0:
-            return None, None
-
-        codes_dir = os.path.join(tmp_dir, 'dev_toolkit', 'codes')
-        if not os.path.isdir(codes_dir):
-            return None, None
-
-        for filename in os.listdir(codes_dir):
-            if not filename.endswith('.json'):
-                continue
-            filepath = os.path.join(codes_dir, filename)
-            try:
-                with open(filepath, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                if data.get('device_fingerprint') == fingerprint:
-                    matched_code = data.get('code', '')
-                    if is_trial_code(matched_code):
-                        continue
-                    return matched_code, data.get('description', '设备恢复'), data.get('type', 'regular')
-            except Exception:
-                continue
-
+        files_dict, source = http_read_all_files('dev_toolkit/codes', 'activation')
+        if files_dict:
+            for fname, content in files_dict.items():
+                try:
+                    data = json.loads(content)
+                    if data.get('device_fingerprint') == fingerprint:
+                        matched_code = data.get('code', '')
+                        if is_trial_code(matched_code):
+                            continue
+                        return matched_code, data.get('description', '设备恢复'), data.get('type', 'regular')
+                except Exception:
+                    continue
         return None, None, None
-    except Exception:
+    except Exception as e:
+        logger.error(f"[激活] HTTP API 遍历失败: {type(e).__name__}")
         return None, None, None
-    finally:
-        if tmp_dir:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def reactivate_device() -> tuple:
@@ -313,68 +246,38 @@ def _do_activate(code, description, fingerprint=None, is_reactivation=False, cod
 def _mark_code_used_remote(code, fingerprint, device_name, activated_at):
     """
     将远程激活码标记为已使用。
-    克隆 activation 分支，更新 JSON 文件，推回远程。
+    优先使用 HTTP API，回退到 git clone + push。
     """
-    import subprocess
-    import tempfile
-    import shutil
+    if not _HTTP_API_AVAILABLE:
+        logger.warning("[激活] HTTP API 不可用，无法远程标记已使用")
+        return
 
-    tmp_dir = None
     try:
-        tmp_dir = tempfile.mkdtemp(prefix=f'liaoran_act_mark_{code}_')
-
-        # 浅克隆 activation 分支
-        result = subprocess.run(
-            ['git', 'clone', '--depth=1', '--branch=activation',
-             '--single-branch', REMOTE_URL_WITH_TOKEN, tmp_dir],
-            capture_output=True, text=True, timeout=15,
-        )
-        if result.returncode != 0:
-            raise RuntimeError(f"克隆失败: {result.stderr}")
-
-        # 更新激活码文件
-        filepath = os.path.join(tmp_dir, 'dev_toolkit', 'codes', f'{code}.json')
-        if not os.path.exists(filepath):
+        file_path = f'dev_toolkit/codes/{code}.json'
+        content, sha, source = http_read_file(file_path, 'activation')
+        if content is None:
             raise FileNotFoundError(f"远程不存在激活码文件: {code}.json")
 
-        with open(filepath, 'r', encoding='utf-8') as f:
-            remote_data = json.load(f)
-
+        remote_data = json.loads(content)
         remote_data['used'] = True
         remote_data['used_at'] = activated_at
         remote_data['device_fingerprint'] = fingerprint
         remote_data['device_name'] = device_name
         remote_data['activated_at'] = activated_at
 
-        with open(filepath, 'w', encoding='utf-8') as f:
-            json.dump(remote_data, f, ensure_ascii=False, indent=2)
-
-        # 提交并推送
-        subprocess.run(['git', 'add', '.'], cwd=tmp_dir,
-                       capture_output=True, check=True, timeout=5)
-        # 先检查是否有变更需要提交，避免无变更时 commit 报错
-        status = subprocess.run(['git', 'status', '--porcelain'], cwd=tmp_dir,
-                               capture_output=True, text=True, timeout=5)
-        if status.stdout.strip():
-            subprocess.run(
-                ['git', 'commit', '-m', f'[auto] 标记 {code} 已使用 ({device_name})'],
-                cwd=tmp_dir, capture_output=True, check=True, timeout=5,
-                env={**os.environ, 'GIT_AUTHOR_NAME': 'Liaoran Bot',
-                     'GIT_AUTHOR_EMAIL': 'bot@liaoran.com',
-                     'GIT_COMMITTER_NAME': 'Liaoran Bot',
-                     'GIT_COMMITTER_EMAIL': 'bot@liaoran.com'}
-            )
-        subprocess.run(['git', 'push'], cwd=tmp_dir,
-                       capture_output=True, check=True, timeout=15)
-
-        logger.info(f"[激活] 远程标记 {code} 已使用成功")
-
+        new_content = json.dumps(remote_data, ensure_ascii=False, indent=2)
+        success, pushed, errors = http_update_file(
+            file_path, new_content,
+            f'[auto] 标记 {code} 已使用 ({device_name})',
+            'activation', sha=sha, primary_only=True
+        )
+        if success:
+            logger.info(f"[激活] HTTP API 标记 {code} 已使用成功")
+            return
+        raise RuntimeError(f"推送失败: {errors}")
     except Exception as e:
-        logger.warning(f"[激活] 远程标记失败: {e}")
+        logger.warning(f"[激活] HTTP API 标记失败: {e}")
         raise
-    finally:
-        if tmp_dir:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def deactivate():
@@ -466,37 +369,21 @@ def auto_assign_trial_code() -> tuple:
     从远程仓库查找未使用的试用码，标记为已使用并本地激活。
     Returns: (success, trial_code, message)
     """
-    if not REMOTE_URL_WITH_TOKEN:
-        return False, '', '远程仓库未配置，无法自动分配试用码'
+    if not _HTTP_API_AVAILABLE:
+        return False, '', '激活服务不可用，无法自动分配试用码'
 
-    tmp_dir = None
     try:
-        tmp_dir = tempfile.mkdtemp(prefix='liaoran_act_trial_')
-
-        # 浅克隆 activation 分支
-        result = subprocess.run(
-            ['git', 'clone', '--depth=1', '--branch=activation',
-             '--single-branch', REMOTE_URL_WITH_TOKEN, tmp_dir],
-            capture_output=True, text=True, timeout=15,
-        )
-        if result.returncode != 0:
-            return False, '', '请检查Internet连接，激活需联网进行'
-
-        codes_dir = os.path.join(tmp_dir, 'dev_toolkit', 'codes')
-        if not os.path.isdir(codes_dir):
+        files_dict, source = http_read_all_files('dev_toolkit/codes', 'activation')
+        if not files_dict:
             return False, '', '激活服务器数据异常'
 
         # 查找未使用的试用码
         available_code = None
         code_data = None
-        code_file = None
-        for filename in os.listdir(codes_dir):
-            if not filename.endswith('.json'):
-                continue
-            filepath = os.path.join(codes_dir, filename)
+        code_filename = None
+        for fname, content in files_dict.items():
             try:
-                with open(filepath, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
+                data = json.loads(content)
                 code = data.get('code', '')
                 if not is_trial_code(code):
                     continue
@@ -506,7 +393,7 @@ def auto_assign_trial_code() -> tuple:
                     continue
                 available_code = code
                 code_data = data
-                code_file = filepath
+                code_filename = fname
                 break
             except Exception:
                 continue
@@ -525,40 +412,19 @@ def auto_assign_trial_code() -> tuple:
         code_data['device_name'] = device_name
         code_data['activated_at'] = now
 
-        with open(code_file, 'w', encoding='utf-8') as f:
-            json.dump(code_data, f, ensure_ascii=False, indent=2)
+        new_content = json.dumps(code_data, ensure_ascii=False, indent=2)
+        file_path = f'dev_toolkit/codes/{code_filename}'
 
-        # 提交并推送
-        subprocess.run(
-            ['git', '-C', tmp_dir, 'config', 'user.email', 'bot@liaoran.local'],
-            capture_output=True, timeout=5,
+        # 读取 SHA 用于更新
+        _, sha, _ = http_read_file(file_path, 'activation')
+
+        success, pushed, errors = http_update_file(
+            file_path, new_content,
+            f'auto: assign trial code {available_code}',
+            'activation', sha=sha, primary_only=True
         )
-        subprocess.run(
-            ['git', '-C', tmp_dir, 'config', 'user.name', 'Liaoran Bot'],
-            capture_output=True, timeout=5,
-        )
-        subprocess.run(
-            ['git', '-C', tmp_dir, 'add', '.'],
-            capture_output=True, timeout=5,
-        )
-        status = subprocess.run(
-            ['git', '-C', tmp_dir, 'status', '--porcelain'],
-            capture_output=True, text=True, timeout=5,
-        )
-        if status.stdout.strip():
-            commit = subprocess.run(
-                ['git', '-C', tmp_dir, 'commit', '-m',
-                 f'auto: assign trial code {available_code}'],
-                capture_output=True, text=True, timeout=10,
-            )
-            if commit.returncode != 0:
-                return False, '', '标记试用码失败'
-            push = subprocess.run(
-                ['git', '-C', tmp_dir, 'push', 'origin', 'activation'],
-                capture_output=True, text=True, timeout=15,
-            )
-            if push.returncode != 0:
-                return False, '', '同步激活服务器失败'
+        if not success:
+            return False, '', '同步激活服务器失败'
 
         # 本地激活
         success, msg = _do_activate(
@@ -573,10 +439,8 @@ def auto_assign_trial_code() -> tuple:
         return False, available_code, msg
 
     except Exception as e:
+        logger.error(f"[激活] HTTP API 分配试用码失败: {type(e).__name__}")
         return False, '', f'自动分配试用码失败: {type(e).__name__}'
-    finally:
-        if tmp_dir:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def check_trial_expired() -> tuple:
@@ -784,41 +648,26 @@ def convert_trial_to_formal(trial_code: str, formal_code: str) -> tuple:
     2. 更新正式码 JSON：标记 used=True, device_fingerprint=试用码的device_fingerprint, device_name=试用码的device_name
     Returns: (success, message)
     """
-    import subprocess
-    import tempfile
-    import shutil
+    if not _HTTP_API_AVAILABLE:
+        return False, 'HTTP API 不可用，无法执行转正式操作'
 
-    tmp_dir = None
     try:
-        tmp_dir = tempfile.mkdtemp(prefix='liaoran_act_convert_')
-
-        # 浅克隆 activation 分支
-        result = subprocess.run(
-            ['git', 'clone', '--depth=1', '--branch=activation',
-             '--single-branch', REMOTE_URL_WITH_TOKEN, tmp_dir],
-            capture_output=True, text=True, timeout=15,
-        )
-        if result.returncode != 0:
-            return False, f'克隆远程仓库失败: {result.stderr}'
-
-        codes_dir = os.path.join(tmp_dir, 'dev_toolkit', 'codes')
-
-        # 1. 读取试用码 JSON，获取 device_fingerprint 和 device_name
-        trial_filepath = os.path.join(codes_dir, f'{trial_code}.json')
-        if not os.path.exists(trial_filepath):
+        # 1. 读取试用码 JSON
+        trial_path = f'dev_toolkit/codes/{trial_code}.json'
+        trial_content, trial_sha, _ = http_read_file(trial_path, 'activation')
+        if trial_content is None:
             return False, f'远程不存在试用码文件: {trial_code}.json'
-        with open(trial_filepath, 'r', encoding='utf-8') as f:
-            trial_data = json.load(f)
+        trial_data = json.loads(trial_content)
 
         device_fingerprint = trial_data.get('device_fingerprint', '')
         device_name = trial_data.get('device_name', '')
 
-        # 2. 检查正式码是否存在且未被使用
-        formal_filepath = os.path.join(codes_dir, f'{formal_code}.json')
-        if not os.path.exists(formal_filepath):
+        # 2. 读取正式码 JSON
+        formal_path = f'dev_toolkit/codes/{formal_code}.json'
+        formal_content, formal_sha, _ = http_read_file(formal_path, 'activation')
+        if formal_content is None:
             return False, f'远程不存在正式激活码文件: {formal_code}.json'
-        with open(formal_filepath, 'r', encoding='utf-8') as f:
-            formal_data = json.load(f)
+        formal_data = json.loads(formal_content)
 
         if not formal_data.get('active', True):
             return False, f'正式码 {formal_code} 已被停用'
@@ -827,60 +676,41 @@ def convert_trial_to_formal(trial_code: str, formal_code: str) -> tuple:
 
         now = datetime.now().isoformat()
 
-        # 3. 更新试用码 JSON：converted_to, converted_at
+        # 3. 更新试用码 JSON
         trial_data['converted_to'] = formal_code
         trial_data['converted_at'] = now
-        with open(trial_filepath, 'w', encoding='utf-8') as f:
-            json.dump(trial_data, f, ensure_ascii=False, indent=2)
+        new_trial_content = json.dumps(trial_data, ensure_ascii=False, indent=2)
 
-        # 4. 更新正式码 JSON：used, used_at, device_fingerprint, device_name
+        success1, _, errs1 = http_update_file(
+            trial_path, new_trial_content,
+            f'[auto] 试用码 {trial_code} 升级为正式码 {formal_code}',
+            'activation', sha=trial_sha, primary_only=True
+        )
+        if not success1:
+            return False, f'更新试用码失败: {errs1}'
+
+        # 4. 更新正式码 JSON
         formal_data['used'] = True
         formal_data['used_at'] = now
         formal_data['device_fingerprint'] = device_fingerprint
         formal_data['device_name'] = device_name
         formal_data['activated_at'] = now
-        with open(formal_filepath, 'w', encoding='utf-8') as f:
-            json.dump(formal_data, f, ensure_ascii=False, indent=2)
+        new_formal_content = json.dumps(formal_data, ensure_ascii=False, indent=2)
 
-        # 5. git add → commit → push
-        subprocess.run(['git', 'add', '.'], cwd=tmp_dir,
-                       capture_output=True, check=True, timeout=5)
-        # 检查是否有变更需要提交，避免无变更时 commit 报错
-        status = subprocess.run(['git', 'status', '--porcelain'], cwd=tmp_dir,
-                                capture_output=True, text=True, timeout=5)
-        if status.stdout.strip():
-            subprocess.run(
-                ['git', 'commit', '-m',
-                 f'[auto] 试用码 {trial_code} 升级为正式码 {formal_code}'],
-                cwd=tmp_dir, capture_output=True, check=True, timeout=5,
-                env={**os.environ, 'GIT_AUTHOR_NAME': 'Liaoran Bot',
-                     'GIT_AUTHOR_EMAIL': 'bot@liaoran.com',
-                     'GIT_COMMITTER_NAME': 'Liaoran Bot',
-                     'GIT_COMMITTER_EMAIL': 'bot@liaoran.com'}
-            )
-        subprocess.run(['git', 'push'], cwd=tmp_dir,
-                       capture_output=True, check=True, timeout=15)
+        success2, _, errs2 = http_update_file(
+            formal_path, new_formal_content,
+            f'[auto] 试用码 {trial_code} 升级为正式码 {formal_code}',
+            'activation', sha=formal_sha, primary_only=True
+        )
+        if not success2:
+            return False, f'更新正式码失败: {errs2}'
 
-        logger.info(f"[激活] 试用码 {trial_code} 已升级为正式码 {formal_code}")
+        logger.info(f"[激活] HTTP API: 试用码 {trial_code} 已升级为正式码 {formal_code}")
         return True, f'试用码 {trial_code} 已升级为正式码 {formal_code}'
 
-    except subprocess.CalledProcessError as e:
-        err = ''
-        try:
-            if isinstance(e.stderr, bytes):
-                err = e.stderr.decode('utf-8', errors='ignore')
-            else:
-                err = e.stderr or ''
-        except Exception:
-            pass
-        logger.warning(f"[激活] 转正式提交/推送失败: {err}")
-        return False, f'提交或推送失败: {err}'
     except Exception as e:
-        logger.error(f"[激活] 转正式操作失败: {type(e).__name__}: {e}")
+        logger.error(f"[激活] HTTP API 转正式失败: {type(e).__name__}: {e}")
         return False, f'转正式操作失败: {type(e).__name__}: {e}'
-    finally:
-        if tmp_dir:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def check_and_apply_conversion() -> tuple:

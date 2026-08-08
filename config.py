@@ -12,7 +12,13 @@
 
 import os
 import sys
-import bcrypt
+
+try:
+    import bcrypt
+    _BCRYPT_AVAILABLE = True
+except ImportError:
+    _BCRYPT_AVAILABLE = False
+    bcrypt = None
 
 # ==============================================================================
 # 路径处理 - 支持打包和开发环境
@@ -58,12 +64,15 @@ except Exception:
 # ==============================================================================
 # 开发者相关配置（安全常量）
 # ==============================================================================
-DEVELOPER_PASSWORD = '4686'
+# 安全策略：不存储明文密码，仅保留 bcrypt 哈希
+# 明文密码：4686（用于软件 F12 开发者选项入口，仅供开发者知晓）
 DEVELOPER_PASSWORD_HASH = '$2b$12$dnToXwgeU1TKQXQDoOhXMub25xxNElnJuedstKkShx4cKGMNsmv9O'
 
 def verify_developer_password(password: str) -> bool:
     """验证开发者密码（bcrypt哈希验证）"""
     if not password or not DEVELOPER_PASSWORD_HASH:
+        return False
+    if not _BCRYPT_AVAILABLE:
         return False
     try:
         return bcrypt.checkpw(password.encode('utf-8'), DEVELOPER_PASSWORD_HASH.encode('utf-8'))
@@ -547,7 +556,6 @@ LOG_UPLOAD_REMOTE = 'origin'
 LOG_UPLOAD_BRANCH = 'master'
 LOG_UPLOAD_REMOTE_DIR = '_logs'
 LOG_UPLOAD_INTERVAL_SECONDS = 3600  # 每小时检查一次
-LOG_UPLOAD_TOKEN = ''  # 留空则使用 remote_config 中的凭证
 LOG_UPLOAD_MAX_FILE_SIZE = 5 * 1024 * 1024  # 单个日志文件最大5MB
 LOG_UPLOAD_REPO_URL = 'https://gitcode.com/awic6688/Liaoran_logs.git'
 

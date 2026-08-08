@@ -32,11 +32,10 @@ except Exception as e:
     traceback.print_exc()
     sys.exit(1)
 
-# 自动更新（三源回退：GitCode -> Gitee -> GitHub）
+# 自动更新（双源回退：GitCode -> Gitee）
 VERSION_URLS = [
     'https://gitcode.com/awic6688/Liaoran/raw/updater/version.json',
     'https://gitee.com/GokeShaolichen/Liaoran/raw/updater/version.json',
-    'https://raw.githubusercontent.com/GokeShaolichen/Liaoran/main/updater/version.json',
 ]
 
 
@@ -649,6 +648,237 @@ def _init_and_run(app, splash):
                 # 更新检查失败不影响主程序运行
                 pass
 
+        def _check_mandatory_notifications(parent):
+            """检查并显示未读的强制通知
+            
+            强制通知需要满足：
+            1. 停留至少5秒
+            2. 滚动到最底端
+            3. 勾选"我已认真阅读上述文本，并认可相关通知"
+            4. 点击确认按钮
+            """
+            try:
+                from utils.user_manager import UserManager
+                um = UserManager()
+                if not um.is_logged_in:
+                    return
+                
+                mandatory = um.get_mandatory_notifications()
+                if not mandatory:
+                    return
+                
+                # 获取所有消息的完整列表以找到正确的索引
+                all_msgs = um.get_messages()
+                
+                # 逐条显示强制通知
+                for msg in mandatory:
+                    _show_mandatory_notification_dialog(parent, um, msg, all_msgs)
+                    
+            except Exception as e:
+                # 强制通知检查失败不影响主程序运行
+                pass
+
+        def _show_mandatory_notification_dialog(parent, um, msg, all_msgs):
+            """显示单条强制通知对话框"""
+            from PyQt6.QtWidgets import (
+                QDialog, QVBoxLayout, QHBoxLayout, QTextBrowser,
+                QPushButton, QCheckBox, QLabel,
+            )
+            from PyQt6.QtCore import Qt, QTimer
+            
+            # 找到消息在列表中的索引
+            msg_index = -1
+            for i, m in enumerate(all_msgs):
+                if m.get('sent_at') == msg.get('sent_at') and m.get('text') == msg.get('text'):
+                    msg_index = i
+                    break
+            
+            dialog = QDialog(parent)
+            dialog.setWindowTitle('重要通知')
+            dialog.setModal(True)
+            dialog.setWindowFlags(
+                dialog.windowFlags() | Qt.WindowType.WindowStaysOnTopHint
+            )
+            dialog.resize(650, 550)
+            # 禁用关闭按钮
+            dialog.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
+            
+            layout = QVBoxLayout(dialog)
+            layout.setSpacing(12)
+            layout.setContentsMargins(24, 24, 24, 24)
+            
+            # 标题
+            title_label = QLabel('🔔 重要通知')
+            title_label.setStyleSheet('font-size: 18px; font-weight: bold; color: #f38ba8;')
+            title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            layout.addWidget(title_label)
+            
+            # 时间
+            time = msg.get('sent_at', '')[:19].replace('T', ' ')
+            target = msg.get('target', '')
+            time_label = QLabel(f'发布时间: {time} | 接收对象: {target}')
+            time_label.setStyleSheet('font-size: 12px; color: #89b4fa;')
+            time_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            layout.addWidget(time_label)
+            
+            # 通知内容
+            browser = QTextBrowser()
+            browser.setOpenExternalLinks(True)
+            browser.setStyleSheet('''
+                QTextBrowser {
+                    background-color: #1e1e2e;
+                    border: 1px solid #313244;
+                    border-radius: 8px;
+                    padding: 12px;
+                    color: #cdd6f4;
+                    font-size: 13px;
+                }
+            ''')
+            
+            # 构建 HTML 内容
+            text = msg.get('text', '')
+            html_parts = [
+                f'<div style="color:#cdd6f4; white-space:pre-wrap; font-size:13px; line-height:1.6;">{text}</div>'
+            ]
+            
+            # 插入图片
+            images = msg.get('images', [])
+            for img in images:
+                img_data = img.get('data', '')
+                if img_data:
+                    html_parts.append(
+                        f'<div style="margin-top:12px;">'
+                        f'<img src="data:image;base64,{img_data}" style="max-width:100%; border-radius:6px;" />'
+                        f'</div>'
+                    )
+            
+            browser.setHtml(''.join(html_parts))
+            layout.addWidget(browser, 1)  # stretch=1
+            
+            # 状态提示
+            status_label = QLabel('请仔细阅读以上内容...')
+            status_label.setStyleSheet('font-size: 12px; color: #a6adc8;')
+            status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            layout.addWidget(status_label)
+            
+            # 确认复选框
+            confirm_check = QCheckBox('我已认真阅读上述文本，并认可相关通知')
+            confirm_check.setStyleSheet('''
+                QCheckBox {
+                    color: #cdd6f4;
+                    font-size: 13px;
+                    padding: 4px 0;
+                }
+                QCheckBox::indicator {
+                    width: 16px;
+                    height: 16px;
+                    border-radius: 3px;
+                    border: 1px solid #6c7086;
+                }
+                QCheckBox::indicator:checked {
+                    background-color: #a6e3a1;
+                    border: 1px solid #a6e3a1;
+                }
+            ''')
+            confirm_check.setEnabled(False)  # 初始禁用，等条件满足后启用
+            layout.addWidget(confirm_check)
+            
+            # 确认按钮
+            confirm_btn = QPushButton('确认并继续')
+            confirm_btn.setEnabled(False)
+            confirm_btn.setStyleSheet('''
+                QPushButton {
+                    background-color: #a6e3a1;
+                    color: #1e1e2e;
+                    border: none;
+                    border-radius: 8px;
+                    padding: 12px;
+                    font-size: 14px;
+                    font-weight: bold;
+                }
+                QPushButton:disabled {
+                    background-color: #45475a;
+                    color: #6c7086;
+                }
+                QPushButton:hover:!disabled {
+                    background-color: #94d88f;
+                }
+            ''')
+            layout.addWidget(confirm_btn)
+            
+            # 状态跟踪
+            state = {
+                'seconds_passed': 0,
+                'scrolled_to_bottom': False,
+            }
+            
+            MIN_SECONDS = 5
+            
+            def update_confirm_button():
+                """更新确认按钮状态"""
+                can_confirm = (
+                    state['seconds_passed'] >= MIN_SECONDS
+                    and state['scrolled_to_bottom']
+                    and confirm_check.isChecked()
+                )
+                confirm_btn.setEnabled(can_confirm)
+            
+            def on_checkbox_toggled(checked):
+                update_confirm_button()
+            
+            confirm_check.toggled.connect(on_checkbox_toggled)
+            
+            # 5秒计时器
+            timer = QTimer(dialog)
+            timer.setInterval(1000)  # 每秒更新
+            
+            def on_tick():
+                state['seconds_passed'] += 1
+                remaining = MIN_SECONDS - state['seconds_passed']
+                if remaining > 0:
+                    status_label.setText(f'请仔细阅读（剩余 {remaining} 秒...）')
+                else:
+                    if state['scrolled_to_bottom']:
+                        status_label.setText('请勾选确认框后点击继续')
+                        confirm_check.setEnabled(True)
+                    else:
+                        status_label.setText('请滚动到底部阅读全部内容')
+                update_confirm_button()
+                
+                if state['seconds_passed'] >= MIN_SECONDS:
+                    timer.stop()
+            
+            timer.timeout.connect(on_tick)
+            timer.start()
+            
+            # 检查滚动到底部
+            def check_scroll_position():
+                scrollbar = browser.verticalScrollBar()
+                if scrollbar.value() >= scrollbar.maximum() - 5:
+                    if not state['scrolled_to_bottom']:
+                        state['scrolled_to_bottom'] = True
+                        if state['seconds_passed'] >= MIN_SECONDS:
+                            status_label.setText('请勾选确认框后点击继续')
+                            confirm_check.setEnabled(True)
+                        update_confirm_button()
+            
+            browser.verticalScrollBar().valueChanged.connect(lambda _: check_scroll_position())
+            
+            # 初始检查（如果内容很短不需要滚动）
+            QTimer.singleShot(100, check_scroll_position)
+            
+            # 确认按钮点击
+            def on_confirm():
+                # 标记为已读
+                if msg_index >= 0:
+                    um.mark_notification_read(msg_index)
+                dialog.accept()
+            
+            confirm_btn.clicked.connect(on_confirm)
+            
+            # 禁止通过 Esc 键关闭
+            dialog.exec()
+
         def _on_window_shown():
             """窗口显示后的初始化"""
             main_screen.on_enter()
@@ -726,6 +956,12 @@ def _init_and_run(app, splash):
                     guide = FirstRunGuideDialog(parent=window)
                     guide.exec()
                     mark_guide_shown()
+            except Exception:
+                pass
+
+            # 检查强制通知（必须确认后才能使用主界面）
+            try:
+                _check_mandatory_notifications(window)
             except Exception:
                 pass
 

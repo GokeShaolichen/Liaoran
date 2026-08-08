@@ -7,13 +7,23 @@
 支持150种图表组合
 """
 
-from pyecharts.charts import (
-    Bar, Line, Pie, Radar, Scatter, Boxplot, Gauge, 
-    Funnel, TreeMap, WordCloud, HeatMap, Polar, Parallel, Candlestick
-)
-from pyecharts import options as opts
-from pyecharts.commons.utils import JsCode
-from pyecharts.globals import ThemeType, CurrentConfig
+try:
+    from pyecharts.charts import (
+        Bar, Line, Pie, Radar, Scatter, Boxplot, Gauge, 
+        Funnel, TreeMap, WordCloud, HeatMap, Polar, Parallel, Candlestick
+    )
+    from pyecharts import options as opts
+    from pyecharts.commons.utils import JsCode
+    from pyecharts.globals import ThemeType, CurrentConfig
+    _PYECHARTS_AVAILABLE = True
+except ImportError:
+    _PYECHARTS_AVAILABLE = False
+    Bar = Line = Pie = Radar = Scatter = Boxplot = Gauge = None
+    Funnel = TreeMap = WordCloud = HeatMap = Polar = Parallel = Candlestick = None
+    opts = None
+    JsCode = None
+    ThemeType = None
+    CurrentConfig = None
 import os
 import sys
 import threading
@@ -27,11 +37,14 @@ pyecharts_font = 'Noto Sans CJK SC'
 try:
     import platform
     system = platform.system()
+    # 动态获取 Windows 字体目录（不硬编码 C:/Windows）
+    _win_dir = os.environ.get('SystemRoot', os.environ.get('windir', r'C:\Windows'))
+    _win_fonts = os.path.join(_win_dir, 'Fonts')
     font_paths = {
         'Windows': [
-            'C:/Windows/Fonts/msyh.ttc',
-            'C:/Windows/Fonts/simsun.ttc',
-            'C:/Windows/Fonts/simhei.ttf'
+            os.path.join(_win_fonts, 'msyh.ttc'),
+            os.path.join(_win_fonts, 'simsun.ttc'),
+            os.path.join(_win_fonts, 'simhei.ttf')
         ],
         'Linux': [
             '/usr/share/fonts/opentype/noto/NotoSansCJKsc-Regular.otf',

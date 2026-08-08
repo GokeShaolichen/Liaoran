@@ -147,7 +147,9 @@ class Updater:
     def _verify(self, pkg_path: Path) -> bool:
         """SHA-256 验签"""
         if not self.version_info.package_hash:
-            return True
+            import logging
+            logging.getLogger('Liaoran').warning('版本信息中未提供校验哈希，拒绝安装未验证的更新包')
+            return False
         h = hashlib.sha256()
         with open(pkg_path, 'rb') as f:
             for chunk in iter(lambda: f.read(65536), b''):
@@ -173,6 +175,11 @@ class Updater:
                 shutil.rmtree(extract_dir)
 
             with zipfile.ZipFile(pkg_path, 'r') as zf:
+                # Zip Slip 防护：逐文件校验路径
+                for member in zf.namelist():
+                    member_path = (extract_dir / member).resolve()
+                    if not str(member_path).startswith(str(extract_dir.resolve())):
+                        raise ValueError(f'非法路径（疑似 Zip Slip）: {member}')
                 zf.extractall(extract_dir)
 
             # 查找解压后的实际应用目录
@@ -199,6 +206,16 @@ class Updater:
     def _verify_new(self) -> bool:
         """验证新版本可运行"""
         try:
+            # 打包模式下 sys.executable 是 .exe，无法执行 py_compile
+            # 改为检查关键文件是否存在
+            if getattr(sys, 'frozen', False):
+                main_exe = self.app_dir / f'{self.app_name}.exe'
+                if main_exe.exists():
+                    return True
+                # 源码模式回退
+                main_py = self.app_dir / 'gui.py'
+                return main_py.exists()
+
             main_py = self.app_dir / 'gui.py'
             if main_py.exists():
                 result = subprocess.run(

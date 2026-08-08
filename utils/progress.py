@@ -6,9 +6,7 @@
 """
 """
 
-import time
 import threading
-from datetime import datetime
 
 
 class ProgressManager:
@@ -183,7 +181,7 @@ class ProgressBar:
         else:
             self.current += 1
         
-        percent = self.current / self.total
+        percent = self.current / self.total if self.total else 0
         filled = int(self.width * percent)
         bar = '█' * filled + '░' * (self.width - filled)
         

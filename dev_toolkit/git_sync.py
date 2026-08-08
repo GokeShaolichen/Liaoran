@@ -2,7 +2,12 @@
 """
 Git 同步模块
 负责将本地 codes/ 目录与 GitCode 仓库的 activation 分支同步
-使用 subprocess git 命令行操作，避免 dulwich 兼容性和锁定问题
+使用 SSH 协议（git 命令行），认证由 ~/.ssh/ 密钥文件提供
+
+安全策略：
+  - 不含任何 token / 密码 / 私钥
+  - 通过 SSH 密钥认证（~/.ssh/ 目录）
+  - 如需 token，从环境变量 REMOTE_TOKEN 读取，不硬编码
 """
 
 import os
@@ -20,21 +25,34 @@ _parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _parent)
 try:
     import remote_config
-    REMOTE_URL_WITH_TOKEN = remote_config.REMOTE_URL_WITH_TOKEN
+    REMOTE_SSH_URL = getattr(remote_config, 'REMOTE_SSH_URL', '')
+    REMOTE_URL = getattr(remote_config, 'REMOTE_URL', '')
+    LOG_SSH_URL = getattr(remote_config, 'LOG_SSH_URL', '')
 except Exception:
-    REMOTE_URL_WITH_TOKEN = ""
+    REMOTE_SSH_URL = ''
+    REMOTE_URL = ''
+    LOG_SSH_URL = ''
 
 # 激活码分支
 BRANCH_NAME = 'activation'
 # dev_toolkit 下的本地 codes 目录
 _LOCAL_DIR = os.path.dirname(os.path.abspath(__file__))
 LOCAL_CODES_DIR = os.path.join(_LOCAL_DIR, 'codes')
-# 日志仓库配置
-try:
-    import remote_config as _rc2
-    LOG_REPO_URL_WITH_TOKEN = _rc2.LOG_REPO_URL_WITH_TOKEN
-except Exception:
-    LOG_REPO_URL_WITH_TOKEN = ""
+
+
+def _get_push_url():
+    """获取推送 URL（优先 SSH，回退到带环境变量 token 的 HTTPS）"""
+    if REMOTE_SSH_URL:
+        return REMOTE_SSH_URL
+
+    # 开发者工具包回退：从环境变量读取 token 构建 HTTPS URL
+    token = os.environ.get('REMOTE_TOKEN', '')
+    if token and REMOTE_URL:
+        # REMOTE_URL 格式: https://gitcode.com/owner/repo.git
+        # 构建: https://oauth2:token@gitcode.com/owner/repo.git
+        return REMOTE_URL.replace('https://', f'https://oauth2:{token}@')
+
+    return REMOTE_URL
 
 
 def _git_run(args, cwd=None, timeout=30):
@@ -59,11 +77,12 @@ def _git_run(args, cwd=None, timeout=30):
 def push_codes() -> tuple:
     """
     将本地 codes/ 目录推送到 GitCode 的 activation 分支
-    使用临时目录 + subprocess git 命令
+    使用 SSH 协议，认证由 ~/.ssh/ 密钥文件提供
     Returns: (success, message)
     """
-    if not REMOTE_URL_WITH_TOKEN:
-        return False, "未配置远程仓库 URL，请检查 remote_config.py"
+    push_url = _get_push_url()
+    if not push_url:
+        return False, "未配置远程仓库 URL，请检查 remote_config.py 或设置 REMOTE_TOKEN 环境变量"
 
     json_files = [f for f in os.listdir(LOCAL_CODES_DIR) if f.endswith('.json')] if os.path.isdir(LOCAL_CODES_DIR) else []
     if not json_files:
@@ -108,7 +127,7 @@ def push_codes() -> tuple:
 
         # 强制推送到远程
         ok, out, err = _git_run([
-            'push', '--force', REMOTE_URL_WITH_TOKEN,
+            'push', '--force', push_url,
             f'{BRANCH_NAME}:{BRANCH_NAME}'
         ], cwd=tmp_dir, timeout=60)
         if not ok:
@@ -125,10 +144,11 @@ def push_codes() -> tuple:
 def pull_codes() -> tuple:
     """
     从 GitCode 的 activation 分支拉取 codes/ 目录的内容
-    使用 subprocess git clone --depth=1
+    使用 SSH 协议（或公开 HTTPS 克隆）
     Returns: (success, message)
     """
-    if not REMOTE_URL_WITH_TOKEN:
+    pull_url = _get_push_url() or REMOTE_URL
+    if not pull_url:
         return False, "未配置远程仓库 URL，请检查 remote_config.py"
 
     tmp_dir = tempfile.mkdtemp(prefix='liaoran_act_pull_')
@@ -137,7 +157,7 @@ def pull_codes() -> tuple:
         # 浅克隆 activation 分支
         ok, out, err = _git_run([
             'clone', '--depth=1', '--branch', BRANCH_NAME,
-            '--single-branch', REMOTE_URL_WITH_TOKEN, tmp_dir
+            '--single-branch', pull_url, tmp_dir
         ], timeout=30)
         if not ok:
             return False, f"克隆失败: {err}"

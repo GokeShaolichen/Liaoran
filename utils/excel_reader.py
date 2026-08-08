@@ -111,8 +111,8 @@ class ExcelReader:
             tuple: (sheet_names, error_message)
         """
         try:
-            xls = pd.ExcelFile(file_path)
-            return xls.sheet_names, None
+            with pd.ExcelFile(file_path) as xls:
+                return xls.sheet_names, None
         except Exception as e:
             return None, f'获取工作表失败：{str(e)}'
     
@@ -367,10 +367,10 @@ class ExcelReader:
             if col in df.columns:
                 scores = df[col].dropna()
                 
-                a_count = (scores >= standards['A']).sum()
-                b_count = ((scores >= standards['B']) & (scores < standards['A'])).sum()
-                c_count = ((scores >= standards['C']) & (scores < standards['B'])).sum()
-                below_c_count = (scores < standards['C']).sum()
+                a_count = (scores >= standards.get('A', 0)).sum()
+                b_count = ((scores >= standards.get('B', 0)) & (scores < standards.get('A', 0))).sum()
+                c_count = ((scores >= standards.get('C', 0)) & (scores < standards.get('B', 0))).sum()
+                below_c_count = (scores < standards.get('C', 0)).sum()
                 
                 total = len(scores)
                 

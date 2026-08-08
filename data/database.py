@@ -1278,7 +1278,7 @@ class DatabaseManager:
         params_list = [exam_id]
 
         if class_id:
-            query += ' AND student_id IN (SELECT id FROM students WHERE class_id = ?)'
+            query += ' AND student_id IN (SELECT id FROM students WHERE class_id = ? AND deleted_at IS NULL)'
             params_list.append(class_id)
 
         cursor.execute(query, params_list)

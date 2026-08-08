@@ -132,6 +132,20 @@ class UserManager:
             except Exception:
                 pass
 
+        # 模糊查重：检查是否有大小写不同或相似的用户名
+        try:
+            from utils.sync_manager import sync_pull_all_files
+            success, files_dict, _ = sync_pull_all_files('users', repo_type='log')
+            if success:
+                for fname in files_dict:
+                    if not fname.endswith('.json'):
+                        continue
+                    existing_name = fname[:-5]  # 去掉 .json
+                    if existing_name.lower() == username.lower():
+                        return False, f'用户名已存在（与 {existing_name} 相似）'
+        except Exception:
+            pass  # 模糊查重失败不影响注册
+
         # 生成密码哈希
         password_hash = self._hash_password(password)
 
@@ -218,7 +232,7 @@ class UserManager:
             return False, '账户已被冻结，请联系客服'
 
         # 验证密码
-        if not self._verify_password(password, user_data['password_hash']):
+        if not self._verify_password(password, user_data.get('password_hash', '')):
             return False, '密码错误'
 
         # 更新设备信息
@@ -262,7 +276,7 @@ class UserManager:
             return False, '未登录'
 
         # 验证旧密码
-        if not self._verify_password(old_password, self._current_user['password_hash']):
+        if not self._verify_password(old_password, self._current_user.get('password_hash', '')):
             return False, '原密码错误'
 
         # 验证新密码
@@ -335,7 +349,7 @@ class UserManager:
         # 重新计算关键词匹配度
         from crypto.tidermark import Tidermark
         username = self._current_user['username']
-        digest = base64.b64decode(sq['answer_digest'])
+        digest = base64.b64decode(sq.get('answer_digest', ''))
         tm = Tidermark(seed=username.encode('utf-8'))
         passed, confidence = tm.verify(digest, query_keywords)
 
@@ -390,7 +404,7 @@ class UserManager:
 
         # 推送到远程 feedback 分支
         from utils.sync_manager import sync_push_to_remote
-        filename = f'{self._current_user["username"]}_{now.replace(":", "-")}.json'
+        filename = f'{self._current_user.get("username", "unknown")}_{now.replace(":", "-")}.json'
         files = {filename: json.dumps(feedback_entry, ensure_ascii=False, indent=2)}
         sync_push_to_remote('feedback', files, f'feedback: {self._current_user["username"]}', repo_type='log')
 
@@ -420,7 +434,6 @@ class UserManager:
             return False, '头像文件不存在'
         
         # 读取图片并转为 base64
-        import base64
         try:
             with open(avatar_path, 'rb') as f:
                 img_data = f.read()
@@ -436,13 +449,80 @@ class UserManager:
             return False, f'设置头像失败: {e}'
 
     def get_messages(self):
-        """获取开发者发送的消息"""
+        """获取开发者发送的所有消息（兼容旧数据）"""
         if not self._current_user:
             return []
-        return self._current_user.get('messages', [])
+        msgs = self._current_user.get('messages', [])
+        # 兼容旧格式（没有 type 字段的默认是 info）
+        for m in msgs:
+            if 'type' not in m:
+                m['type'] = 'info'
+            if 'subtype' not in m and m['type'] == 'notification':
+                m['subtype'] = 'regular'
+            if 'read' not in m:
+                m['read'] = False
+            if 'images' not in m:
+                m['images'] = []
+        return msgs
+
+    def get_info_messages(self):
+        """获取信息类消息"""
+        return [m for m in self.get_messages() if m.get('type') == 'info']
+
+    def get_notifications(self):
+        """获取通知类消息"""
+        return [m for m in self.get_messages() if m.get('type') == 'notification']
+
+    def get_mandatory_notifications(self):
+        """获取未读的强制通知"""
+        return [
+            m for m in self.get_notifications()
+            if m.get('subtype') == 'mandatory' and not m.get('read', False)
+        ]
+
+    def get_unread_info_count(self):
+        """获取未读信息数量"""
+        return sum(1 for m in self.get_info_messages() if not m.get('read', False))
+
+    def get_unread_notification_count(self):
+        """获取未读通知数量（包括强制和普通）"""
+        return sum(1 for m in self.get_notifications() if not m.get('read', False))
+
+    def mark_message_read(self, msg_index):
+        """标记单条消息为已读
+        
+        Args:
+            msg_index: 消息在 messages 列表中的索引
+        """
+        if not self._current_user:
+            return
+        msgs = self.get_messages()
+        if 0 <= msg_index < len(msgs):
+            msgs[msg_index]['read'] = True
+            self._current_user['messages'] = msgs
+            self._current_user['updated_at'] = datetime.now().isoformat()
+            self._push_current_user()
+            self._save_local_user()
+
+    def mark_all_info_read(self):
+        """标记所有信息为已读"""
+        if not self._current_user:
+            return
+        msgs = self.get_messages()
+        for m in msgs:
+            if m.get('type') == 'info':
+                m['read'] = True
+        self._current_user['messages'] = msgs
+        self._current_user['updated_at'] = datetime.now().isoformat()
+        self._push_current_user()
+        self._save_local_user()
+
+    def mark_notification_read(self, msg_index):
+        """标记通知为已读（用于强制通知确认后）"""
+        self.mark_message_read(msg_index)
 
     def clear_messages(self):
-        """清除已读消息"""
+        """清除所有消息（向后兼容）"""
         if not self._current_user:
             return
         self._current_user['messages'] = []
@@ -453,7 +533,7 @@ class UserManager:
     def _push_current_user(self):
         """推送当前用户数据到远程 logs 仓库"""
         from utils.sync_manager import sync_push_to_remote
-        username = self._current_user['username']
+        username = self._current_user.get('username', 'unknown')
         files = {f'{username}.json': json.dumps(self._current_user, ensure_ascii=False, indent=2)}
         sync_push_to_remote('users', files, f'user: update {username}', repo_type='log')
 

@@ -6,10 +6,7 @@
 """
 
 import os
-import zlib
 import hashlib
-import json
-import struct
 
 
 DEFAULT_PART_SIZE = 50 * 1024 * 1024  # 50MB 每卷（适配 GitCode 100MB 限制）
@@ -75,8 +72,6 @@ def merge_parts(parts_dir, base_name):
     Returns:
         (success, merged_path, total_size)
     """
-    import glob
-
     # 查找所有分卷
     first_part = os.path.join(parts_dir, base_name)
     if not os.path.exists(first_part):

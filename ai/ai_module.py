@@ -13,10 +13,8 @@
 4. 输出格式：AI返回 + 模板套用
 """
 
-import os
 import re
 import time
-import json
 import logging
 import threading
 from typing import Optional, Tuple, List, Dict, Any
@@ -78,7 +76,7 @@ class SmartAIModule:
             if progress_callback:
                 progress_callback(
                     "generating", int(attempt / self.max_retries * 80),
-                    f"正在为 {student['name']} 生成AI评价（第{attempt}次尝试）..."
+                    f"正在为 {student.get('name', '未知学生')} 生成AI评价（第{attempt}次尝试）..."
                 )
 
             # 生成AI评价
@@ -87,7 +85,7 @@ class SmartAIModule:
             )
 
             if gen_error or not ai_feedback:
-                logger.warning(f"生成 {student['name']} 的AI评价失败（第{attempt}次）: {gen_error}")
+                logger.warning(f"生成 {student.get('name', '未知学生')} 的AI评价失败（第{attempt}次）: {gen_error}")
                 time.sleep(0.5)
                 continue
 
@@ -100,7 +98,7 @@ class SmartAIModule:
             if progress_callback:
                 progress_callback(
                     "validating", int(80 + attempt / self.max_retries * 10),
-                    f"正在校验 {student['name']} 的数据准确性..."
+                    f"正在校验 {student.get('name', '未知学生')} 的数据准确性..."
                 )
 
             is_valid = self._validate_feedback(ai_feedback, student)
@@ -109,11 +107,11 @@ class SmartAIModule:
                 # 校验通过，合并模板输出
                 final_feedback = self._merge_with_template(ai_feedback, student, class_avg)
                 if progress_callback:
-                    progress_callback("complete", 100, f"{student['name']} 评价生成完成")
+                    progress_callback("complete", 100, f"{student.get('name', '未知学生')} 评价生成完成")
                 return final_feedback, None
 
             # 校验失败，等待重试
-            logger.warning(f"{student['name']} 的AI评价校验失败（第{attempt}次）")
+            logger.warning(f"{student.get('name', '未知学生')} 的AI评价校验失败（第{attempt}次）")
             time.sleep(0.5)
 
         # 5次全部失败，加入pending列表
@@ -127,7 +125,7 @@ class SmartAIModule:
         if progress_callback:
             progress_callback(
                 "pending", 100,
-                f"{student['name']} AI评价校验失败{self.max_retries}次，已标记待处理"
+                f"{student.get('name', '未知学生')} AI评价校验失败{self.max_retries}次，已标记待处理"
             )
 
         # 返回模板评价（无AI部分）
@@ -193,7 +191,7 @@ class SmartAIModule:
 
         if self.can_use_online():
             try:
-                response = requests.post(
+                with requests.post(
                     f"{config.OLLAMA_BASE_URL}/api/generate",
                     json={
                         "model": self.model_name,
@@ -205,13 +203,13 @@ class SmartAIModule:
                         }
                     },
                     timeout=60,
-                )
-                response.raise_for_status()
-                result = response.json()
-                feedback = result.get("response", "").strip()
-                # 添加AI生成标识和免责声明
-                feedback += "\n\n---\n【声明】以上评价内容由人工智能模型自动生成，仅供参考，不能替代教师的专业判断。使用前请人工审核。AI内容的准确性由模型提供方负责，与本软件开发者无关。\n"
-                return feedback, None
+                ) as response:
+                    response.raise_for_status()
+                    result = response.json()
+                    feedback = result.get("response", "").strip()
+                    # 添加AI生成标识和免责声明
+                    feedback += "\n\n---\n【声明】以上评价内容由人工智能模型自动生成，仅供参考，不能替代教师的专业判断。使用前请人工审核。AI内容的准确性由模型提供方负责，与本软件开发者无关。\n"
+                    return feedback, None
             except Exception as e:
                 logger.error(f"生成原始评价失败: {type(e).__name__}")
                 return self._generate_offline_feedback(student, class_avg, history_data), None
@@ -229,7 +227,7 @@ class SmartAIModule:
 
         if self.can_use_online():
             try:
-                response = requests.post(
+                with requests.post(
                     f"{config.OLLAMA_BASE_URL}/api/generate",
                     json={
                         "model": self.model_name,
@@ -241,13 +239,13 @@ class SmartAIModule:
                         }
                     },
                     timeout=300,
-                )
-                response.raise_for_status()
-                result = response.json()
-                feedback = result.get("response", "").strip()
-                # 添加AI生成标识和免责声明
-                feedback += "\n\n---\n【声明】以上班级分析内容由人工智能模型自动生成，仅供参考，不能替代教师的专业判断。使用前请人工审核。AI内容的准确性由模型提供方负责，与本软件开发者无关。\n"
-                return feedback, None
+                ) as response:
+                    response.raise_for_status()
+                    result = response.json()
+                    feedback = result.get("response", "").strip()
+                    # 添加AI生成标识和免责声明
+                    feedback += "\n\n---\n【声明】以上班级分析内容由人工智能模型自动生成，仅供参考，不能替代教师的专业判断。使用前请人工审核。AI内容的准确性由模型提供方负责，与本软件开发者无关。\n"
+                    return feedback, None
             except Exception as e:
                 logger.error(f"生成原始班级分析失败: {type(e).__name__}")
                 return self._generate_offline_class_feedback(class_data), None

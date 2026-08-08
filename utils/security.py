@@ -7,7 +7,6 @@
 """
 
 import os
-import sys
 import hashlib
 import hmac
 import secrets
@@ -16,7 +15,12 @@ import time
 from datetime import datetime
 from functools import wraps
 
-import bcrypt
+try:
+    import bcrypt
+    _BCRYPT_AVAILABLE = True
+except ImportError:
+    _BCRYPT_AVAILABLE = False
+    bcrypt = None
 import config
 
 
@@ -290,6 +294,8 @@ def verify_developer(password):
     """验证开发者密码（模块级函数）"""
     if not password or not config.DEVELOPER_PASSWORD_HASH:
         return False
+    if not _BCRYPT_AVAILABLE:
+        return False
     try:
         return bcrypt.checkpw(password.encode('utf-8'), config.DEVELOPER_PASSWORD_HASH.encode('utf-8'))
     except Exception:
@@ -308,6 +314,8 @@ class DeveloperTools:
     def verify_developer(self, password):
         """验证开发者密码（使用 bcrypt）"""
         if not password or not self._developer_hash:
+            return False
+        if not _BCRYPT_AVAILABLE:
             return False
         try:
             return bcrypt.checkpw(password.encode('utf-8'), self._developer_hash.encode('utf-8'))
@@ -371,14 +379,20 @@ class DeveloperTools:
         """获取系统信息"""
         import platform
         import psutil
-        
+
+        # 动态检测系统盘（不硬编码 C:/）
+        if os.name == 'nt':
+            _sys_drive = os.environ.get('SystemDrive', 'C:') + os.sep
+        else:
+            _sys_drive = '/'
+
         info = {
             'platform': platform.platform(),
             'python_version': platform.python_version(),
             'cpu_count': psutil.cpu_count(),
             'memory_total': psutil.virtual_memory().total,
             'memory_available': psutil.virtual_memory().available,
-            'disk_usage': psutil.disk_usage('C:/' if os.name == 'nt' else '/').percent,
+            'disk_usage': psutil.disk_usage(_sys_drive).percent,
             'process_count': len(psutil.pids()),
             'app_version': config.VERSION,
             'app_name': config.APP_NAME,

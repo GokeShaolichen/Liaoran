@@ -11,7 +11,6 @@ Ollama自动管理模块
 - 环境变量自动配置
 """
 import os
-import sys
 import subprocess
 import requests
 import zipfile
@@ -107,8 +106,8 @@ class OllamaManager:
     def is_running(self) -> bool:
         """检查Ollama服务是否运行"""
         try:
-            resp = requests.get(f"{config.OLLAMA_BASE_URL}/api/tags", timeout=3)
-            return resp.status_code == 200
+            with requests.get(f"{config.OLLAMA_BASE_URL}/api/tags", timeout=3) as resp:
+                return resp.status_code == 200
         except Exception:
             return False
 
@@ -299,7 +298,6 @@ class OllamaManager:
 
     def _download_file(self, url, callback=None):
         """流式下载文件（支持大文件，含下载速度显示）"""
-        import tempfile
         filename = os.path.basename(url)
         # 下载到临时文件
         temp_path = self.ollama_install_dir / f"_download_{filename}"
@@ -354,24 +352,69 @@ class OllamaManager:
             if resp is not None:
                 resp.close()
 
+    def _is_safe_path(self, base, target):
+        """校验目标路径是否在基础目录内，防止路径遍历（Zip Slip/Tar Slip）"""
+        base = os.path.realpath(base)
+        target = os.path.realpath(target)
+        try:
+            return os.path.commonpath([base, target]) == base
+        except ValueError:
+            # 不同驱动器等无法比较的情况，视为不安全
+            return False
+
     def _extract_archive(self, path):
-        """解压安装包"""
+        """解压安装包（不依赖系统 zstd/tar 命令）"""
+        target_dir = str(self.ollama_install_dir)
         if path.endswith('.zip'):
             with zipfile.ZipFile(path, 'r') as zf:
+                # Zip Slip 防护：校验所有成员路径均在目标目录内
+                for name in zf.namelist():
+                    dest = os.path.join(target_dir, name)
+                    if not self._is_safe_path(target_dir, dest):
+                        raise RuntimeError(f"检测到不安全的解压路径（Zip Slip）: {name}")
                 zf.extractall(self.ollama_install_dir)
         elif path.endswith('.tar.gz'):
             with tarfile.open(path, 'r:gz') as tf:
+                # Tar Slip 防护：校验所有成员路径均在目标目录内
+                for member in tf.getmembers():
+                    dest = os.path.join(target_dir, member.name)
+                    if not self._is_safe_path(target_dir, dest):
+                        raise RuntimeError(f"检测到不安全的解压路径（Tar Slip）: {member.name}")
                 tf.extractall(self.ollama_install_dir)
         elif path.endswith('.tar.zst'):
-            # zstd格式，尝试用zstd命令解压
-            if shutil.which('zstd') is None:
-                print("错误：未找到zstd命令，无法解压.tar.zst文件")
-                # 尝试用tar命令（部分系统tar支持zstd）
-                subprocess.run(['tar', '--zstd', '-xf', path, '-C', str(self.ollama_install_dir)],
-                       check=False, capture_output=True)
-            else:
-                subprocess.run(['zstd', '-d', path, '-o', str(self.ollama_install_dir / 'ollama')],
-                       check=False, capture_output=True)
+            # 优先使用 zstandard Python 库（不依赖系统命令）
+            try:
+                import zstandard as zstd
+                import io
+                dctx = zstd.ZstdDecompressor()
+                with open(path, 'rb') as f:
+                    decompressed = dctx.decompress(f.read())
+                with tarfile.open(fileobj=io.BytesIO(decompressed), mode='r:') as tf:
+                    # Tar Slip 防护：校验所有成员路径均在目标目录内
+                    for member in tf.getmembers():
+                        dest = os.path.join(target_dir, member.name)
+                        if not self._is_safe_path(target_dir, dest):
+                            raise RuntimeError(f"检测到不安全的解压路径（Tar Slip）: {member.name}")
+                    tf.extractall(self.ollama_install_dir)
+            except Exception as zstd_err:
+                # zstandard 库不可用或解压失败，尝试系统命令（最后手段）
+                print(f"[Ollama] zstandard 库解压失败: {zstd_err}，尝试系统命令回退")
+                if shutil.which('zstd') is not None:
+                    result = subprocess.run(['zstd', '-d', path, '-o', str(self.ollama_install_dir / 'ollama')],
+                           check=False, capture_output=True)
+                    if result.returncode != 0:
+                        raise RuntimeError(f"系统 zstd 命令解压失败: {result.stderr.decode(errors='replace')}")
+                elif shutil.which('tar') is not None and '--zstd' in subprocess.run(
+                    ['tar', '--help'], capture_output=True, text=True).stdout:
+                    result = subprocess.run(['tar', '--zstd', '-xf', path, '-C', str(self.ollama_install_dir)],
+                           check=False, capture_output=True)
+                    if result.returncode != 0:
+                        raise RuntimeError(f"系统 tar 命令解压失败: {result.stderr.decode(errors='replace')}")
+                else:
+                    raise RuntimeError(
+                        "无法解压 .tar.zst：zstandard 库解压失败且系统无 zstd/tar 命令。"
+                        f"原始错误: {zstd_err}"
+                    )
         else:
             shutil.move(path, str(self.ollama_bin))
 
@@ -415,18 +458,24 @@ class OllamaManager:
             return False
 
     def stop_ollama(self):
-        """停止Ollama服务"""
+        """停止Ollama服务（使用 psutil，不依赖系统 taskkill/pkill 命令）"""
         try:
-            if self.system == "windows":
-                subprocess.run(
-                    ["taskkill", "/F", "/IM", "ollama.exe"],
-                    capture_output=True, timeout=10
-                )
-            else:
-                subprocess.run(
-                    ["pkill", "-f", "ollama serve"],
-                    capture_output=True, timeout=10
-                )
+            import psutil
+            for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
+                try:
+                    name = (proc.info.get('name') or '').lower()
+                    cmdline = proc.info.get('cmdline') or []
+                    cmdline_str = ' '.join(str(c) for c in cmdline).lower()
+
+                    # 匹配 ollama 进程
+                    if 'ollama' in name or ('ollama' in cmdline_str and 'serve' in cmdline_str):
+                        proc.terminate()
+                        try:
+                            proc.wait(timeout=5)
+                        except psutil.TimeoutExpired:
+                            proc.kill()
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    continue
         except Exception:
             pass
 
@@ -437,6 +486,7 @@ class OllamaManager:
         if not self.is_installed():
             return False
 
+        process = None
         try:
             env = self._build_env()
             process = subprocess.Popen(
@@ -466,6 +516,23 @@ class OllamaManager:
         except Exception as e:
             print(f"拉取模型失败: {e}")
             return False
+        finally:
+            # 确保进程资源被正确清理
+            if process is not None:
+                try:
+                    if process.stdout is not None:
+                        process.stdout.close()
+                except Exception:
+                    pass
+                try:
+                    if process.poll() is None:
+                        process.terminate()
+                        try:
+                            process.wait(timeout=5)
+                        except Exception:
+                            process.kill()
+                except Exception:
+                    pass
 
     def run_inference(self, model_name: str, prompt: str, timeout=120) -> str:
         """运行推理（使用正确的环境变量）"""

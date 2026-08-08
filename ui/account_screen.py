@@ -190,9 +190,10 @@ class AccountScreen(QWidget):
         menu_layout = menu_card.layout()
         menu_layout.setSpacing(0)
 
-        # 先检查是否有未读消息
+        # 检查未读消息数量
         um = self._get_user_manager()
-        unread = len(um.get_messages()) if um.is_logged_in else 0
+        unread_info = um.get_unread_info_count() if um.is_logged_in else 0
+        unread_notif = um.get_unread_notification_count() if um.is_logged_in else 0
 
         menu_items = [
             ('📷  设置头像', self._dialog_set_avatar),
@@ -203,8 +204,17 @@ class AccountScreen(QWidget):
             ('💬  功能反馈', self._dialog_feedback),
         ]
 
-        if unread > 0:
-            menu_items.append((f'📨  消息 ({unread}条未读)', self._dialog_messages))
+        # 信息菜单项（始终显示，有未读时标数量）
+        if unread_info > 0:
+            menu_items.append((f'ℹ️  开发者信息 ({unread_info}条未读)', self._dialog_info_messages))
+        else:
+            menu_items.append(('ℹ️  开发者信息', self._dialog_info_messages))
+
+        # 通知菜单项（始终显示，有未读时标数量）
+        if unread_notif > 0:
+            menu_items.append((f'🔔  通知 ({unread_notif}条未读)', self._dialog_notifications))
+        else:
+            menu_items.append(('🔔  通知', self._dialog_notifications))
 
         for label_text, callback in menu_items:
             btn = QPushButton(label_text)
@@ -571,30 +581,56 @@ class AccountScreen(QWidget):
             else:
                 QMessageBox.warning(self, '失败', m)
 
-    def _dialog_messages(self):
-        """查看开发者消息"""
-        from PyQt6.QtWidgets import QDialog, QVBoxLayout, QTextBrowser, QPushButton
+    def _dialog_info_messages(self):
+        """查看开发者信息类消息"""
+        from PyQt6.QtWidgets import QDialog, QVBoxLayout, QTextBrowser, QPushButton, QHBoxLayout
         from PyQt6.QtCore import Qt
+        from PyQt6.QtGui import QTextDocument, QPixmap
+        import base64
+        import io
 
-        messages = self._get_user_manager().get_messages()
+        messages = self._get_user_manager().get_info_messages()
 
         dialog = QDialog(self)
-        dialog.setWindowTitle('开发者消息')
-        dialog.resize(500, 400)
+        dialog.setWindowTitle('开发者信息')
+        dialog.resize(550, 450)
 
         layout = QVBoxLayout(dialog)
 
         browser = QTextBrowser()
+        browser.setOpenExternalLinks(True)
         if not messages:
-            browser.setPlainText('暂无消息')
+            browser.setPlainText('暂无信息')
         else:
-            lines = []
-            for msg in reversed(messages):
+            html_parts = []
+            for i, msg in enumerate(reversed(messages)):
                 time = msg.get('sent_at', '')[:19].replace('T', ' ')
                 text = msg.get('text', '')
                 target = msg.get('target', '')
-                lines.append(f'[{time}] {target}\n{text}\n{"─" * 30}')
-            browser.setPlainText('\n'.join(lines))
+                unread_tag = '' if msg.get('read', False) else ' <span style="color:#f38ba8;">[未读]</span>'
+                
+                html_parts.append(
+                    f'<div style="margin-bottom:16px; padding-bottom:12px; border-bottom:1px solid #313244;">'
+                    f'<div style="color:#89b4fa; font-size:12px; margin-bottom:4px;">'
+                    f'[{time}] {target}{unread_tag}'
+                    f'</div>'
+                    f'<div style="color:#cdd6f4; white-space:pre-wrap; font-size:13px;">{text}</div>'
+                )
+                
+                # 插入图片
+                images = msg.get('images', [])
+                for img in images:
+                    img_data = img.get('data', '')
+                    if img_data:
+                        html_parts.append(
+                            f'<div style="margin-top:8px;">'
+                            f'<img src="data:image;base64,{img_data}" style="max-width:100%; border-radius:6px;" />'
+                            f'</div>'
+                        )
+                
+                html_parts.append('</div>')
+            
+            browser.setHtml(''.join(html_parts))
         layout.addWidget(browser)
 
         btn_row = QHBoxLayout()
@@ -604,8 +640,82 @@ class AccountScreen(QWidget):
         btn_row.addWidget(close_btn)
 
         clear_btn = QPushButton('全部已读')
-        clear_btn.clicked.connect(lambda: (self._get_user_manager().clear_messages(), dialog.accept(), self._refresh()))
+        clear_btn.clicked.connect(lambda: (
+            self._get_user_manager().mark_all_info_read(),
+            dialog.accept(),
+            self._refresh()
+        ))
         btn_row.addWidget(clear_btn)
+        layout.addLayout(btn_row)
+
+        dialog.exec()
+
+    def _dialog_notifications(self):
+        """查看通知类消息（普通通知和强制通知）"""
+        from PyQt6.QtWidgets import (
+            QDialog, QVBoxLayout, QTextBrowser, QPushButton, QHBoxLayout,
+            QCheckBox, QLabel,
+        )
+        from PyQt6.QtCore import Qt, QTimer
+        from PyQt6.QtGui import QTextDocument
+
+        um = self._get_user_manager()
+        notifications = um.get_notifications()
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle('通知')
+        dialog.resize(600, 500)
+
+        layout = QVBoxLayout(dialog)
+
+        browser = QTextBrowser()
+        browser.setOpenExternalLinks(True)
+        if not notifications:
+            browser.setPlainText('暂无通知')
+        else:
+            html_parts = []
+            for i, msg in enumerate(reversed(notifications)):
+                time = msg.get('sent_at', '')[:19].replace('T', ' ')
+                text = msg.get('text', '')
+                target = msg.get('target', '')
+                subtype = msg.get('subtype', 'regular')
+                is_mandatory = subtype == 'mandatory'
+                unread_tag = '' if msg.get('read', False) else ' <span style="color:#f38ba8;">[未读]</span>'
+                type_tag = (
+                    f' <span style="background:#f38ba8;color:#1e1e2e;padding:2px 6px;border-radius:4px;font-size:11px;">强制</span>'
+                    if is_mandatory else
+                    f' <span style="background:#89b4fa;color:#1e1e2e;padding:2px 6px;border-radius:4px;font-size:11px;">普通</span>'
+                )
+                
+                html_parts.append(
+                    f'<div style="margin-bottom:16px; padding-bottom:12px; border-bottom:1px solid #313244;">'
+                    f'<div style="color:#89b4fa; font-size:12px; margin-bottom:4px;">'
+                    f'[{time}] {target}{type_tag}{unread_tag}'
+                    f'</div>'
+                    f'<div style="color:#cdd6f4; white-space:pre-wrap; font-size:13px;">{text}</div>'
+                )
+                
+                # 插入图片
+                images = msg.get('images', [])
+                for img in images:
+                    img_data = img.get('data', '')
+                    if img_data:
+                        html_parts.append(
+                            f'<div style="margin-top:8px;">'
+                            f'<img src="data:image;base64,{img_data}" style="max-width:100%; border-radius:6px;" />'
+                            f'</div>'
+                        )
+                
+                html_parts.append('</div>')
+            
+            browser.setHtml(''.join(html_parts))
+        layout.addWidget(browser)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        close_btn = QPushButton('关闭')
+        close_btn.clicked.connect(dialog.accept)
+        btn_row.addWidget(close_btn)
         layout.addLayout(btn_row)
 
         dialog.exec()

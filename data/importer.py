@@ -602,7 +602,6 @@ class FlexibleImporter:
 
     def _extract_grade_from_class_name(self, class_name: str) -> str:
         """从班级名称中提取年级信息，支持多种中文格式"""
-        import re
         # 汉字数字映射
         cn_num = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6,
                   '七': 7, '八': 8, '九': 9, '十': 10,
@@ -640,7 +639,7 @@ class FlexibleImporter:
         """获取或创建学生（优先查找已存在的学生，避免重复创建）"""
         existing = self.db.find_student_by_name(name, class_id)
         if existing:
-            return existing['id']
+            return existing.get('id')
 
         return self.db.add_student(name, class_id)
 
