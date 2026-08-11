@@ -464,6 +464,13 @@ def main():
     except Exception:
         pass  # 部署失败不影响程序运行，回退到 ~/.ssh/ 默认行为
 
+    # API Token 自动部署（首次运行时从加密 Token 包部署到注册表）
+    try:
+        from tools.deploy_token import decrypt_and_deploy as _deploy_token
+        _deploy_token()
+    except Exception:
+        pass  # 部署失败不影响程序运行，写入功能将不可用
+
     # 尝试启动GUI
     if GUI_AVAILABLE and GUI_MODULE:
         print("[提示] 图形界面可用，正在启动...")

@@ -45,7 +45,7 @@ echo [3/5] 生成版本信息文件...
 .venv\Scripts\python.exe gen_version_info.py
 
 :: ============================================================
-:: [4/5] 检查 SSH 密钥包
+:: [4/5] 检查 SSH 密钥包和 Token 包
 :: ============================================================
 set "SSH_KEY_DATA="
 if exist "assets\ssh_key.bin" (
@@ -53,6 +53,14 @@ if exist "assets\ssh_key.bin" (
     set "SSH_KEY_DATA=--add-data=%~dp0assets\ssh_key.bin;assets"
 ) else (
     echo [提示] 未检测到 SSH 密钥包（可选，不影响打包）
+)
+
+set "TOKEN_BUNDLE_DATA="
+if exist "assets\token_bundle.bin" (
+    echo [提示] 检测到 Token 包，将打包到构建中
+    set "TOKEN_BUNDLE_DATA=--add-data=%~dp0assets\token_bundle.bin;assets"
+) else (
+    echo [提示] 未检测到 Token 包（可选，不影响打包）
 )
 
 :: ============================================================
@@ -145,6 +153,10 @@ echo.
   --hidden-import=utils.ssh_registry ^
   --hidden-import=utils.token_registry ^
   --hidden-import=utils.encryption ^
+  --hidden-import=tools.deploy_ssh_key ^
+  --hidden-import=tools.deploy_token ^
+  --hidden-import=tools.prepare_ssh_key ^
+  --hidden-import=tools.prepare_token ^
   --hidden-import=utils.security ^
   --hidden-import=utils.sync_manager ^
   --hidden-import=utils.user_manager ^
@@ -197,7 +209,8 @@ echo.
   --add-data="%~dp0LICENSE;." ^
   --add-data="%~dp0NOTICE;." ^
   --add-data="%~dp0updater\version.json;updater" ^
-  %SSH_KEY_DATA%
+  %SSH_KEY_DATA% ^
+  %TOKEN_BUNDLE_DATA%
 
 if errorlevel 1 (
     echo.

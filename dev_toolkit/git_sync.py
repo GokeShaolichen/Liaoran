@@ -51,20 +51,14 @@ LOCAL_CODES_DIR = os.path.join(_LOCAL_DIR, 'codes')
 
 def _get_push_url():
     """
-    获取推送 URL（优先 SSH，回退到带 Token 的 HTTPS）
+    获取推送 URL（优先 Token HTTPS，回退到 SSH）
 
     认证优先级：
-      1. SSH（注册表密钥或 ~/.ssh/）
-      2. HTTPS + 注册表 Token（DPAPI 加密）
-      3. HTTPS + 环境变量 REMOTE_TOKEN（回退）
+      1. HTTPS + 注册表 Token（DPAPI 加密）
+      2. HTTPS + 环境变量 REMOTE_TOKEN（回退）
+      3. SSH（注册表密钥或 ~/.ssh/）
     """
-    if REMOTE_SSH_URL:
-        # 配置 SSH 环境变量（注册表密钥优先）
-        if _REGISTRY_AVAILABLE:
-            _setup_ssh_env()
-        return REMOTE_SSH_URL
-
-    # 回退：HTTPS + Token
+    # 优先使用 Token + HTTPS（避免 SSH 路径问题）
     token = ''
     if _REGISTRY_AVAILABLE:
         token = _load_token('gitcode') or ''
@@ -74,6 +68,17 @@ def _get_push_url():
         # REMOTE_URL 格式: https://gitcode.com/owner/repo.git
         # 构建: https://oauth2:token@gitcode.com/owner/repo.git
         return REMOTE_URL.replace('https://', f'https://oauth2:{token}@')
+
+    # 回退：SSH（注册表密钥优先）
+    if REMOTE_SSH_URL:
+        if _REGISTRY_AVAILABLE:
+            _setup_ssh_env()
+            # 修复路径：MSYS2 shell 会吃掉反斜杠，改用正斜杠
+            ssh_cmd = os.environ.get('GIT_SSH_COMMAND', '')
+            ssh_cmd = ssh_cmd.replace('\\', '/')
+            os.environ['GIT_SSH_COMMAND'] = ssh_cmd
+            os.environ['GIT_SSH'] = ssh_cmd
+        return REMOTE_SSH_URL
 
     return REMOTE_URL
 

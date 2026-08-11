@@ -16,6 +16,13 @@ import traceback
 try:
     from PyQt6.QtWidgets import QApplication, QMainWindow, QStackedWidget
     from PyQt6.QtCore import Qt
+    # 高 DPI 缩放：PyQt6 默认已启用，设置舍入策略确保一致性
+    try:
+        QApplication.setHighDpiScaleFactorRoundingPolicy(
+            Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+        )
+    except Exception:
+        pass
     PYQT6_AVAILABLE = True
 except ImportError:
     print("[提示] PyQt6未安装，请执行: pip install PyQt6")
@@ -97,20 +104,23 @@ def _init_and_run(app, splash):
         # 窗口位置和大小记忆
         window_settings_path = os.path.join(config.APP_DATA_PATH, 'window.json')
 
-        # 屏幕自适应窗口大小（70%屏幕，更紧凑）
+        # 屏幕自适应窗口大小（80%屏幕，最小 1000x680）
         screen = QApplication.primaryScreen()
         if screen is not None:
             geo = screen.availableGeometry()
-            win_w = min(int(geo.width() * 0.70), 960)
-            win_h = min(int(geo.height() * 0.70), 640)
+            win_w = max(min(int(geo.width() * 0.80), 1400), 1000)
+            win_h = max(min(int(geo.height() * 0.80), 900), 680)
             window.resize(win_w, win_h)
+            # 设置最小窗口尺寸，防止过度缩小
+            window.setMinimumSize(1000, 680)
             # 居中显示
             window.move(
                 geo.x() + (geo.width() - win_w) // 2,
                 geo.y() + (geo.height() - win_h) // 2
             )
         else:
-            window.resize(960, 640)
+            window.resize(1200, 760)
+            window.setMinimumSize(1000, 680)
 
         # 恢复窗口位置和大小
         try:

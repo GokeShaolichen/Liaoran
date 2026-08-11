@@ -28,6 +28,10 @@ remote_config.py
 ssh_key.bin
 assets/ssh_key.bin
 
+# API Token 包（加密后仍不上云）
+token_bundle.bin
+assets/token_bundle.bin
+
 # 开发者工具包依赖（不上云，反作弊）
 dev_toolkit/requirements.txt
 
