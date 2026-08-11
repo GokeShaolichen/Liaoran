@@ -7,29 +7,28 @@ Git HTTP API 模块
     使用 GitCode / Gitee REST API 直接读取公开仓库，不携带 access_token。
     保留双源回退（GitCode 优先，Gitee 备用）。
   - 写入操作（http_update_file / http_update_files）：
-    使用 dulwich + SSH 替代 REST API。流程为
-    clone(SSH URL, depth=1, branch) -> 修改文件 -> add -> commit -> push。
+    使用 REST API + Token 认证。流程为
+    GET 文件检查是否存在并取 SHA -> POST(新建) / PUT(更新) 文件内容。
+    Token 由 utils.token_registry 提供（Windows 注册表 + DPAPI 加密存储），
+    回退到环境变量 REMOTE_TOKEN / GITEE_TOKEN。
 
-SSH 远程地址采用 SCP 风格，例如：
-    git@gitcode.com:owner/repo.git
-    git@gitee.com:owner/repo.git
+API 基础地址：
+    https://{host}/api/v5
 
 所有公开函数签名与返回值格式保持不变，仅内部实现变更。
 
 依赖：
-  - requests          （读取操作）
-  - dulwich           （写入操作）
-  - 系统自带 ssh 客户端  （dulwich 通过 SubprocessSSHVendor 调用）
+  - requests  （读取与写入操作均使用）
 """
 
 import os
 import sys
 import re
 import base64
-import shutil
-import tempfile
 import logging
 from urllib.parse import quote
+
+from utils.token_registry import load_token as _load_token
 
 logger = logging.getLogger('Liaoran')
 
@@ -37,18 +36,6 @@ logger = logging.getLogger('Liaoran')
 _READ_TIMEOUT = 15
 _WRITE_TIMEOUT = 20
 _LIST_TIMEOUT = 20
-
-# dulwich 默认提交者（公开仓库不存储敏感信息）
-_DEFAULT_AUTHOR = b"Liaoran Sync Bot <liaoran-bot@users.noreply.gitcode.com>"
-
-# SSH 命令模板：自动接受新主机密钥 + 批处理模式（无交互）
-# 优先使用注册表中的密钥（DPAPI 加密），回退到 ~/.ssh/ 默认行为
-try:
-    from utils.ssh_registry import get_ssh_command, setup_ssh_env as _reg_setup_ssh
-    _SSH_COMMAND = get_ssh_command()
-except ImportError:
-    _SSH_COMMAND = "ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes"
-    _reg_setup_ssh = None
 
 
 # ============================================================
@@ -74,46 +61,7 @@ def _fix_ssl_certs():
                 break
 
 
-# ============================================================
-# SSH 环境设置（dulwich 写入操作需要）
-# ============================================================
-def _setup_ssh():
-    """配置 SSH 环境，确保 dulwich 通过 SSH 访问远程仓库时：
-       - 自动接受未知主机密钥（StrictHostKeyChecking=accept-new）
-       - 不进入交互式密码/主机确认（BatchMode=yes），缺失密钥时直接报错而非挂起。
-       - 优先使用注册表中的 DPAPI 加密密钥，回退到 ~/.ssh/ 默认行为。
-
-    说明：dulwich 的 porcelain 层不会自动读取 GIT_SSH_COMMAND 环境变量，
-    因此本模块在调用 porcelain.clone / porcelain.push 时会显式传入 ssh_command
-    参数；同时这里也设置环境变量，便于系统 git 或其它工具复用同一配置。
-    """
-    # 优先使用注册表密钥管理
-    if _reg_setup_ssh:
-        _reg_setup_ssh()
-        # 更新全局 SSH 命令（可能包含 -i 参数指向注册表解密的临时密钥文件）
-        global _SSH_COMMAND
-        _SSH_COMMAND = get_ssh_command()
-    else:
-        os.environ.setdefault('GIT_SSH_COMMAND', _SSH_COMMAND)
-        os.environ.setdefault('GIT_SSH', _SSH_COMMAND)
-        # Windows 下确保使用系统 OpenSSH 客户端（Windows 10+ 自带）
-        if sys.platform == 'win32':
-            system32 = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32')
-            openssh = os.path.join(system32, 'OpenSSH')
-            ssh_exe = os.path.join(openssh, 'ssh.exe')
-            if os.path.exists(ssh_exe):
-                if openssh not in os.environ.get('PATH', ''):
-                    os.environ['PATH'] = openssh + os.pathsep + os.environ.get('PATH', '')
-            else:
-                if not shutil.which('ssh'):
-                    logger.warning(
-                        "[SSH] 未找到 ssh.exe：写入操作（推送日志/激活码）将不可用。"
-                        "请通过「设置 > 应用 > 可选功能」安装 OpenSSH 客户端。"
-                    )
-
-
 _fix_ssl_certs()
-_setup_ssh()
 
 
 # ============================================================
@@ -129,7 +77,7 @@ def _parse_git_url(url):
       ssh:// 风格: ssh://git@gitcode.com/awic6688/Liaoran.git
       HTTPS 风格:  https://gitcode.com/awic6688/Liaoran.git
 
-    对于 HTTPS 地址，会自动转换为对应的 SCP 风格 SSH 地址（供 dulwich 写入使用）。
+    对于 HTTPS 地址，会自动转换为对应的 SCP 风格 SSH 地址（兼容历史接口）。
 
     示例:
       git@gitcode.com:awic6688/Liaoran.git
@@ -181,7 +129,7 @@ def _parse_git_url(url):
         return None
 
     platform = _platform_from_host(host)
-    # 统一规范化为 SCP 风格 SSH 地址（dulwich 写入使用）
+    # 统一规范化为 SCP 风格 SSH 地址（兼容历史接口）
     ssh_url = f"git@{host}:{owner}/{repo}.git"
 
     return {
@@ -314,19 +262,6 @@ def _get_sources(repo_type='main'):
         logger.warning(f"[HTTP API] 加载远程配置失败: {e}")
 
     return sources
-
-
-def _get_author():
-    """获取 dulwich 提交者标识（可由 remote_config 覆盖）"""
-    try:
-        import remote_config as _rc
-        name = getattr(_rc, 'COMMIT_AUTHOR_NAME', None)
-        email = getattr(_rc, 'COMMIT_AUTHOR_EMAIL', None)
-        if name and email:
-            return f"{name} <{email}>".encode('utf-8')
-    except Exception:
-        pass
-    return _DEFAULT_AUTHOR
 
 
 # ============================================================
@@ -495,152 +430,161 @@ def http_read_all_files(dir_path, branch, sources=None, repo_type='main'):
 
 
 # ============================================================
-# 写入操作：dulwich + SSH
+# 写入操作：REST API + Token
 # ============================================================
 
-def _ssh_err(e):
-    """将 dulwich / SSH 异常转换为清晰的中文错误信息"""
-    msg = str(e)
-    low = msg.lower()
 
-    if 'permission denied' in low:
-        if 'publickey' in low:
-            return 'SSH 公钥未配置或未授权（permission denied (publickey)）'
-        return 'SSH 认证失败（permission denied）'
-    if 'host key verification' in low or 'man-in-the-middle' in low:
-        return 'SSH 主机密钥验证失败'
-    if 'could not resolve hostname' in low:
-        return 'SSH 无法解析主机名'
-    if 'timed out' in low or 'timeout' in low:
-        return 'SSH 连接超时'
-    if 'connection refused' in low:
-        return 'SSH 连接被拒绝'
-    if 'no such file' in low and 'ssh' in low:
-        return '未找到 ssh 客户端'
-    if 'filenotfounderror' in type(e).__name__.lower() or 'no such file' in low:
-        return '文件或路径不存在'
-
-    # 截断过长的错误信息
-    if len(msg) > 200:
-        msg = msg[:200] + '...'
-    return f'{type(e).__name__}: {msg}'
-
-
-def _dulwich_push_files(src, branch, files_dict, commit_message):
+def _api_push_files(src, branch, files_dict, commit_message, shas=None):
     """
-    通过 dulwich + SSH 完成克隆 -> 修改 -> 提交 -> 推送。
+    通过 REST API + Token 创建/更新远程仓库中的文件。
+
+    流程：
+      1. 从 token_registry 加载平台 token（回退到环境变量 REMOTE_TOKEN / GITEE_TOKEN）
+      2. 对每个文件：
+         a. 优先使用调用方提供的 sha；否则 GET 文件以检查是否存在并获取 SHA
+         b. 存在（有 SHA）：PUT 更新
+         c. 不存在（404）：POST 创建
 
     Args:
-        src: 单个 source 字典（含 ssh_url）
+        src: 单个 source 字典（含 platform/host/owner/repo）
         branch: 目标分支
         files_dict: {文件路径: 内容字符串}
         commit_message: 提交信息
+        shas: 可选，{文件路径: sha}，提供时跳过 GET 查询直接 PUT 更新
 
     Returns:
         (success: bool, error_msg: str)
     """
-    ssh_url = src.get('ssh_url', '')
-    if not ssh_url:
-        return False, '未配置 SSH 远程地址（ssh_url）'
+    platform = src.get('platform', '')
+    api_base = _get_api_base(src)
+    owner = src.get('owner', '')
+    repo = src.get('repo', '')
+    shas = shas or {}
 
-    _setup_ssh()
+    # 1) 获取 token：优先 token_registry，回退环境变量
+    token = _load_token(platform)
+    if not token:
+        if platform == 'gitcode':
+            token = os.environ.get('REMOTE_TOKEN', '')
+        elif platform == 'gitee':
+            token = os.environ.get('GITEE_TOKEN', '')
+    if not token:
+        return False, f'未配置 {platform} 的 API Token（token_registry 或环境变量）'
 
-    try:
-        from dulwich import porcelain
-    except ImportError:
-        return False, 'dulwich 未安装，无法执行 SSH 写入'
+    # 按平台组装请求头与请求体附加字段
+    headers = {}
+    body_extra = {}
+    if platform == 'gitee':
+        # Gitee: Authorization: Bearer <token>，body 中也带 access_token
+        headers['Authorization'] = f'Bearer {token}'
+        body_extra['access_token'] = token
+    else:
+        # GitCode: Authorization: token <token>
+        headers['Authorization'] = f'token {token}'
 
-    author = _get_author()
-    msg_bytes = commit_message.encode('utf-8') if isinstance(commit_message, str) else commit_message
+    import requests
 
-    tmpdir = tempfile.mkdtemp(prefix='liaoran_dulwich_')
-    try:
-        # 1) 浅克隆目标分支
+    for fpath, content in files_dict.items():
+        encoded_path = quote(fpath, safe='/')
+        url = f"{api_base}/repos/{owner}/{repo}/contents/{encoded_path}"
+
+        # 内容 base64 编码
+        data_bytes = content.encode('utf-8') if isinstance(content, str) else content
+        content_b64 = base64.b64encode(data_bytes).decode('ascii')
+
+        body = {
+            'content': content_b64,
+            'message': commit_message,
+            'branch': branch,
+        }
+        body.update(body_extra)
+
+        # a) 确定 sha：优先使用调用方提供的，否则 GET 查询
+        existing_sha = shas.get(fpath)
+        if existing_sha is None:
+            try:
+                get_resp = requests.get(
+                    url,
+                    params={'ref': branch},
+                    headers=headers,
+                    timeout=_READ_TIMEOUT,
+                )
+                if get_resp.status_code == 200:
+                    existing_sha = get_resp.json().get('sha', '')
+                elif get_resp.status_code == 404:
+                    existing_sha = None
+                else:
+                    logger.warning(
+                        f"[HTTP API] {platform}: 检查文件 {fpath} 失败 HTTP {get_resp.status_code}"
+                    )
+            except Exception as e:
+                logger.warning(
+                    f"[HTTP API] {platform}: 检查文件 {fpath} 异常: {type(e).__name__}"
+                )
+
+        # b/c) POST 创建 或 PUT 更新
         try:
-            porcelain.clone(
-                ssh_url,
-                tmpdir,
-                depth=1,
-                branch=branch,
-                checkout=True,
-                ssh_command=_SSH_COMMAND,
-            )
+            if existing_sha:
+                body['sha'] = existing_sha
+                resp = requests.put(
+                    url,
+                    json=body,
+                    headers=headers,
+                    timeout=_WRITE_TIMEOUT,
+                )
+                action = '更新'
+            else:
+                resp = requests.post(
+                    url,
+                    json=body,
+                    headers=headers,
+                    timeout=_WRITE_TIMEOUT,
+                )
+                action = '创建'
+
+            if resp.status_code in (200, 201):
+                logger.info(
+                    f"[HTTP API] {platform}: {action} {fpath} 成功 -> {branch}"
+                )
+                continue
+            else:
+                err_detail = ''
+                try:
+                    err_detail = resp.json().get('message', '')
+                except Exception:
+                    err_detail = (resp.text or '')[:200]
+                logger.warning(
+                    f"[HTTP API] {platform}: {action} {fpath} 失败 "
+                    f"HTTP {resp.status_code}: {err_detail}"
+                )
+                return False, f'{action}文件 {fpath} 失败: HTTP {resp.status_code} {err_detail}'
+
+        except requests.exceptions.Timeout:
+            return False, f'写入超时（文件: {fpath}）'
+        except requests.exceptions.ConnectionError:
+            return False, f'连接失败（文件: {fpath}）'
         except Exception as e:
-            logger.warning(f"[HTTP API] {src['platform']}: dulwich clone 失败: {e}")
-            return False, f'clone 失败: {_ssh_err(e)}'
+            return False, f'写入异常（文件: {fpath}）: {type(e).__name__}: {e}'
 
-        # 2) 写入/覆盖文件到工作区
-        try:
-            for fpath, content in files_dict.items():
-                # 转换为本地路径（兼容正反斜杠）
-                local_rel = fpath.replace('/', os.sep).replace('\\', os.sep)
-                full_path = os.path.normpath(os.path.join(tmpdir, local_rel))
-                parent = os.path.dirname(full_path)
-                if parent:
-                    os.makedirs(parent, exist_ok=True)
-                data = content.encode('utf-8') if isinstance(content, str) else content
-                with open(full_path, 'wb') as f:
-                    f.write(data)
-        except Exception as e:
-            logger.warning(f"[HTTP API] {src['platform']}: 写入文件失败: {e}")
-            return False, f'写入文件失败: {_ssh_err(e)}'
-
-        # 3) 暂存修改的文件（使用仓库内相对路径，正斜杠）
-        rel_paths = list(files_dict.keys())
-        try:
-            porcelain.add(tmpdir, paths=rel_paths)
-        except Exception as e:
-            logger.warning(f"[HTTP API] {src['platform']}: dulwich add 失败: {e}")
-            return False, f'add 失败: {_ssh_err(e)}'
-
-        # 4) 创建提交
-        try:
-            porcelain.commit(
-                tmpdir,
-                message=msg_bytes,
-                author=author,
-                committer=author,
-                no_verify=True,
-            )
-        except Exception as e:
-            logger.warning(f"[HTTP API] {src['platform']}: dulwich commit 失败: {e}")
-            return False, f'commit 失败: {_ssh_err(e)}'
-
-        # 5) 推送到远程分支
-        try:
-            refspec = f"refs/heads/{branch}:refs/heads/{branch}"
-            porcelain.push(
-                tmpdir,
-                ssh_url,
-                refspecs=[refspec],
-                ssh_command=_SSH_COMMAND,
-                force=False,
-            )
-        except Exception as e:
-            logger.warning(f"[HTTP API] {src['platform']}: dulwich push 失败: {e}")
-            return False, f'push 失败: {_ssh_err(e)}'
-
-        logger.info(
-            f"[HTTP API] {src['platform']}: dulwich 推送成功 "
-            f"({len(files_dict)} 个文件 -> {branch})"
-        )
-        return True, ''
-
-    finally:
-        shutil.rmtree(tmpdir, ignore_errors=True)
+    logger.info(
+        f"[HTTP API] {platform}: REST API 推送成功 "
+        f"({len(files_dict)} 个文件 -> {branch})"
+    )
+    return True, ''
 
 
 def http_update_file(file_path, content_str, commit_message, branch,
                      sha=None, sources=None, repo_type='main', primary_only=False):
     """
-    通过 dulwich + SSH 创建或更新远程仓库中的单个文件。
+    通过 REST API + Token 创建或更新远程仓库中的单个文件。
 
     Args:
         file_path: 文件路径
         content_str: 文件内容字符串
         commit_message: 提交信息
         branch: 分支名
-        sha: （兼容旧接口，dulwich 模式下忽略）
+        sha: 已知文件的 SHA（可选）。提供时跳过 GET 查询直接 PUT 更新；
+             为 None 时自动 GET 查询文件是否存在。
         sources: 解析后的源列表
         repo_type: 'main' 或 'log'
         primary_only: 是否只推送到主源
@@ -659,9 +603,10 @@ def http_update_file(file_path, content_str, commit_message, branch,
     pushed = []
     errors = {}
     files_dict = {file_path: content_str}
+    shas = {file_path: sha} if sha else None
 
     for src in sources:
-        ok, err = _dulwich_push_files(src, branch, files_dict, commit_message)
+        ok, err = _api_push_files(src, branch, files_dict, commit_message, shas=shas)
         if ok:
             pushed.append(src['platform'])
         else:
@@ -673,7 +618,7 @@ def http_update_file(file_path, content_str, commit_message, branch,
 def http_update_files(files_dict, commit_message, branch,
                       sources=None, repo_type='main', primary_only=False):
     """
-    通过 dulwich + SSH 批量更新多个文件（单次克隆 + 单次提交 + 单次推送）。
+    通过 REST API + Token 批量更新多个文件（逐文件 GET/POST/PUT）。
 
     Args:
         files_dict: {文件路径: 内容字符串}
@@ -701,7 +646,7 @@ def http_update_files(files_dict, commit_message, branch,
     all_errors = {}
 
     for src in sources:
-        ok, err = _dulwich_push_files(src, branch, files_dict, commit_message)
+        ok, err = _api_push_files(src, branch, files_dict, commit_message)
         if ok:
             all_pushed.append(src['platform'])
         else:
@@ -770,7 +715,7 @@ def http_pull_all_files(branch, subdir='', sources=None, repo_type='main'):
 
 def test_connection(sources=None, repo_type='main'):
     """
-    测试与远程仓库的连接（读取侧：REST API 公开访问；写入侧：dulwich SSH）。
+    测试与远程仓库的连接（读取侧：REST API 公开访问；写入侧：Token 是否可用）。
 
     Returns:
         [(platform, success, message), ...]
@@ -800,12 +745,19 @@ def test_connection(sources=None, repo_type='main'):
         except Exception as e:
             read_msg = f'读取异常: {type(e).__name__}'
 
-        # 写入连通性：检查 ssh_url 是否配置（不实际推送）
-        write_msg = ''
-        if src.get('ssh_url'):
-            write_msg = '写入(SSH) 已配置'
+        # 写入连通性：检查 Token 是否已配置（不实际推送）
+        platform = src.get('platform', '')
+        token = _load_token(platform)
+        if not token:
+            if platform == 'gitcode':
+                token = os.environ.get('REMOTE_TOKEN', '')
+            elif platform == 'gitee':
+                token = os.environ.get('GITEE_TOKEN', '')
+
+        if token:
+            write_msg = '写入(Token) 已配置'
         else:
-            write_msg = '写入(SSH) 未配置 ssh_url'
+            write_msg = f'写入(Token) 未配置（{platform}）'
 
         ok = read_ok
         msg = f"{read_msg} | {write_msg}"

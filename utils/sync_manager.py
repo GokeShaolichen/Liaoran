@@ -8,7 +8,7 @@
 
 安全策略：
   - 读取：REST API 访问公开仓库（免认证，不带 token）
-  - 写入：dulwich + SSH（认证由注册表 DPAPI 加密密钥提供，不进入代码）
+  - 写入：REST API + Token（Token 由注册表 DPAPI 加密存储，不进入代码）
   - 无明文 token、无私钥、无任何凭证硬编码
 """
 
@@ -65,7 +65,7 @@ def sync_push_to_remote(branch, files_dict, commit_message, sources=None, primar
     """
     推送数据到远程仓库（支持双源）
 
-    使用 dulwich + SSH 进行写入，认证由 ~/.ssh/ 密钥文件提供。
+    使用 REST API + Token 进行写入，认证由注册表 DPAPI 加密 Token 提供。
 
     Args:
         branch: 目标分支名（如 'activation', 'users', 'feedback'）
@@ -92,8 +92,8 @@ def sync_push_to_remote(branch, files_dict, commit_message, sources=None, primar
 
     # 如果 HTTP API 不可用，直接返回失败（不再回退到 git 命令行）
     if not _HTTP_API_AVAILABLE:
-        logger.error('[同步] dulwich HTTP API 不可用，无法推送')
-        return False, [], {'error': 'dulwich HTTP API 不可用'}
+        logger.error('[同步] REST API 不可用，无法推送')
+        return False, [], {'error': 'REST API 不可用'}
 
     return False, [], {'error': '推送失败'}
 
@@ -124,7 +124,7 @@ def sync_pull_from_remote(branch, file_path, sources=None, repo_type='main'):
             logger.warning(f'[同步] HTTP API 拉取异常: {e}')
 
     if not _HTTP_API_AVAILABLE:
-        logger.error('[同步] dulwich HTTP API 不可用，无法拉取')
+        logger.error('[同步] REST API 不可用，无法拉取')
         return False, None, ''
 
     return False, None, ''
@@ -156,7 +156,7 @@ def sync_pull_all_files(branch, subdir='', sources=None, repo_type='main'):
             logger.warning(f'[同步] HTTP API 拉取目录异常: {e}')
 
     if not _HTTP_API_AVAILABLE:
-        logger.error('[同步] dulwich HTTP API 不可用，无法拉取目录')
+        logger.error('[同步] REST API 不可用，无法拉取目录')
         return False, {}, ''
 
     return False, {}, ''
@@ -180,7 +180,7 @@ def sync_pull_log_repo(branches=None, file_filter=None):
         file_filter = ['.json', '.log', '.txt']
 
     if not _HTTP_API_AVAILABLE:
-        logger.error('[同步] dulwich HTTP API 不可用，无法拉取日志')
+        logger.error('[同步] REST API 不可用，无法拉取日志')
         return False, {}, '', []
 
     # 获取日志仓库的源配置

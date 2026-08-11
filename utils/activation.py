@@ -11,7 +11,7 @@ import config
 
 logger = logging.getLogger(config.APP_NAME)
 
-# 使用 HTTP API 进行远程仓库操作（读取=REST API 免认证，写入=dulwich+SSH）
+# 使用 HTTP API 进行远程仓库操作（读取=REST API 免认证，写入=REST API+Token）
 try:
     from utils.git_http_api import http_read_file, http_read_all_files, http_update_file
     _HTTP_API_AVAILABLE = True
@@ -63,7 +63,7 @@ def _get_device_name() -> str:
     return platform.node() or 'Unknown'
 
 
-# --- 远程仓库操作（使用 dulwich） ---
+# --- 远程仓库操作（使用 REST API + Token） ---
 
 def _fetch_code_from_remote(code):
     """

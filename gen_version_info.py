@@ -8,7 +8,7 @@
 import os
 from pathlib import Path
 
-APP_VERSION = "3.1.1"
+APP_VERSION = "3.1.2"
 APP_AUTHOR = "GokeShaolichen"
 APP_DESCRIPTION = "了然成绩分析系统 - 全面的教育数据分析工具"
 
@@ -20,7 +20,7 @@ def main():
     try:
         v1, v2, v3, v4 = (int(p) for p in parts[:4])
     except ValueError:
-        v1, v2, v3, v4 = 3, 1, 1, 0
+        v1, v2, v3, v4 = 3, 1, 2, 0
 
     content = f"""# UTF-8
 #

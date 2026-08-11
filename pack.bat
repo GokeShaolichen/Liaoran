@@ -116,14 +116,6 @@ echo.
   --hidden-import=charset_normalizer ^
   --hidden-import=idna ^
   --hidden-import=psutil ^
-  --hidden-import=dulwich ^
-  --hidden-import=dulwich.porcelain ^
-  --hidden-import=dulwich.client ^
-  --hidden-import=dulwich.repo ^
-  --hidden-import=dulwich.objects ^
-  --hidden-import=dulwich.protocol ^
-  --hidden-import=dulwich.pack ^
-  --hidden-import=dulwich.refs ^
   --hidden-import=bcrypt ^
   --hidden-import=lxml ^
   --hidden-import=lxml._elementpath ^
@@ -151,6 +143,7 @@ echo.
   --hidden-import=utils.activation ^
   --hidden-import=utils.git_http_api ^
   --hidden-import=utils.ssh_registry ^
+  --hidden-import=utils.token_registry ^
   --hidden-import=utils.encryption ^
   --hidden-import=utils.security ^
   --hidden-import=utils.sync_manager ^
