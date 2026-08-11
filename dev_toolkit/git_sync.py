@@ -2,12 +2,13 @@
 """
 Git 同步模块
 负责将本地 codes/ 目录与 GitCode 仓库的 activation 分支同步
-使用 SSH 协议（git 命令行），认证由 ~/.ssh/ 密钥文件提供
+使用 SSH 协议（git 命令行），认证由注册表密钥提供
 
 安全策略：
   - 不含任何 token / 密码 / 私钥
-  - 通过 SSH 密钥认证（~/.ssh/ 目录）
-  - 如需 token，从环境变量 REMOTE_TOKEN 读取，不硬编码
+  - 通过 SSH 密钥认证（注册表 DPAPI 加密存储）
+  - Token 回退：注册表 token_registry → 环境变量 REMOTE_TOKEN
+  - 不硬编码任何凭证
 """
 
 import os
@@ -33,6 +34,14 @@ except Exception:
     REMOTE_URL = ''
     LOG_SSH_URL = ''
 
+# 尝试导入 Token 注册表模块和 SSH 注册表模块
+try:
+    from utils.token_registry import load_token as _load_token
+    from utils.ssh_registry import setup_ssh_env as _setup_ssh_env
+    _REGISTRY_AVAILABLE = True
+except Exception:
+    _REGISTRY_AVAILABLE = False
+
 # 激活码分支
 BRANCH_NAME = 'activation'
 # dev_toolkit 下的本地 codes 目录
@@ -41,12 +50,26 @@ LOCAL_CODES_DIR = os.path.join(_LOCAL_DIR, 'codes')
 
 
 def _get_push_url():
-    """获取推送 URL（优先 SSH，回退到带环境变量 token 的 HTTPS）"""
+    """
+    获取推送 URL（优先 SSH，回退到带 Token 的 HTTPS）
+
+    认证优先级：
+      1. SSH（注册表密钥或 ~/.ssh/）
+      2. HTTPS + 注册表 Token（DPAPI 加密）
+      3. HTTPS + 环境变量 REMOTE_TOKEN（回退）
+    """
     if REMOTE_SSH_URL:
+        # 配置 SSH 环境变量（注册表密钥优先）
+        if _REGISTRY_AVAILABLE:
+            _setup_ssh_env()
         return REMOTE_SSH_URL
 
-    # 开发者工具包回退：从环境变量读取 token 构建 HTTPS URL
-    token = os.environ.get('REMOTE_TOKEN', '')
+    # 回退：HTTPS + Token
+    token = ''
+    if _REGISTRY_AVAILABLE:
+        token = _load_token('gitcode') or ''
+    if not token:
+        token = os.environ.get('REMOTE_TOKEN', '')
     if token and REMOTE_URL:
         # REMOTE_URL 格式: https://gitcode.com/owner/repo.git
         # 构建: https://oauth2:token@gitcode.com/owner/repo.git
@@ -82,7 +105,7 @@ def push_codes() -> tuple:
     """
     push_url = _get_push_url()
     if not push_url:
-        return False, "未配置远程仓库 URL，请检查 remote_config.py 或设置 REMOTE_TOKEN 环境变量"
+        return False, "未配置远程仓库 URL，请检查 remote_config.py 或运行 tools/store_token.py 录入 Token"
 
     json_files = [f for f in os.listdir(LOCAL_CODES_DIR) if f.endswith('.json')] if os.path.isdir(LOCAL_CODES_DIR) else []
     if not json_files:
@@ -149,7 +172,7 @@ def pull_codes() -> tuple:
     """
     pull_url = _get_push_url() or REMOTE_URL
     if not pull_url:
-        return False, "未配置远程仓库 URL，请检查 remote_config.py"
+        return False, "未配置远程仓库 URL，请检查 remote_config.py 或运行 tools/store_token.py 录入 Token"
 
     tmp_dir = tempfile.mkdtemp(prefix='liaoran_act_pull_')
     try:
