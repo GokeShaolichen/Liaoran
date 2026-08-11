@@ -479,8 +479,8 @@ def _api_push_files(src, branch, files_dict, commit_message, shas=None):
         headers['Authorization'] = f'Bearer {token}'
         body_extra['access_token'] = token
     else:
-        # GitCode: Authorization: token <token>
-        headers['Authorization'] = f'token {token}'
+        # GitCode: Authorization: Bearer <token>（v5 API 不支持 token 前缀格式）
+        headers['Authorization'] = f'Bearer {token}'
 
     import requests
 
