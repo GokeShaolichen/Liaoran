@@ -314,7 +314,8 @@ class TerminalApp:
             }
 
             print("正在生成评价...")
-            feedback, error = ai.generate_student_feedback(student_data)
+            class_avg = sum(student_data['scores'].values()) / len(student_data['scores'])
+            feedback, error = ai.generate_student_feedback(student_data, class_avg)
 
             if feedback:
                 print("\n[OK] 评价生成成功！")

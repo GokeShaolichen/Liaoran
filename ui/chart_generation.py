@@ -696,7 +696,8 @@ class ChartGenerationScreen(QWidget):
                 students[:4], exams[:3],
                 [[15, 12, 8], [10, 11, 9], [20, 18, 15], [5, 3, 2]], params),
             ('CLASS_TEACHER', '科目对比雷达图'): lambda: cg.generate_head_subject_radar_compare(
-                subjects, [78, 82, 75, 70, 68, 72], [80, 85, 78, 72, 70, 75], params),
+                subjects, [78, 82, 75, 70, 68, 72], [80, 85, 78, 72, 70, 75],
+                class_name, classes[1], params),
             ('CLASS_TEACHER', '多人趋势图'): lambda: cg.generate_head_multi_trend(
                 exams[:3], {'张三': [85, 88, 92], '李四': [78, 80, 85]}, params),
             ('CLASS_TEACHER', '班级对比柱状图'): lambda: cg.generate_head_class_compare_bar(
@@ -810,7 +811,8 @@ class ChartGenerationScreen(QWidget):
                 students[:4], exams[:3],
                 [[15, 12, 8], [10, 11, 9], [20, 18, 15], [5, 3, 2]], params),
             ('GRADE_LEADER_SB', '科目对比雷达图'): lambda: cg.generate_head_subject_radar_compare(
-                subjects, [78, 82, 75, 70, 68, 72], [80, 85, 78, 72, 70, 75], params),
+                subjects, [78, 82, 75, 70, 68, 72], [80, 85, 78, 72, 70, 75],
+                class_name, classes[1], params),
             ('GRADE_LEADER_SB', '多人趋势图'): lambda: cg.generate_head_multi_trend(
                 exams[:3], {'张三': [85, 88, 92], '李四': [78, 80, 85]}, params),
             ('GRADE_LEADER_SB', '班级对比柱状图'): lambda: cg.generate_head_class_compare_bar(

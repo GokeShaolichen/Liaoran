@@ -166,10 +166,10 @@ def _make_source(name, host, owner, repo, ssh_url):
         return None
     parsed = _parse_git_url(ssh_url)
     if parsed:
-        host = host or parsed['host']
-        owner = owner or parsed['owner']
-        repo = repo or parsed['repo']
-        # 优先使用规范化后的 SSH 地址（HTTPS 输入会被转换）
+        # 始终以 SSH URL 解析结果为准（log 仓库 URL 不同于主仓库）
+        host = parsed['host']
+        owner = parsed['owner']
+        repo = parsed['repo']
         ssh_url = parsed['ssh_url']
     if not (host and owner and repo):
         return None
@@ -434,6 +434,73 @@ def http_read_all_files(dir_path, branch, sources=None, repo_type='main'):
 # ============================================================
 
 
+def _ensure_branch_exists(src, branch, headers, body_extra):
+    """
+    确保目标分支存在，不存在则从默认分支创建。
+
+    GitCode / Gitee 的文件创建 API 要求目标分支已存在，
+    否则返回 403 "You can only create or edit files when you are on a branch"。
+
+    Args:
+        src: source 字典（含 platform/host/owner/repo）
+        branch: 目标分支名
+        headers: 已组装的请求头（含 Authorization）
+        body_extra: 平台特定的 body 附加字段
+
+    Returns:
+        True 表示分支已存在或创建成功，False 表示创建失败
+    """
+    import requests
+
+    platform = src.get('platform', '')
+    api_base = _get_api_base(src)
+    owner = src.get('owner', '')
+    repo = src.get('repo', '')
+
+    # 1) 检查分支是否已存在
+    check_url = f"{api_base}/repos/{owner}/{repo}/branches/{quote(branch, safe='')}"
+    try:
+        resp = requests.get(check_url, headers=headers, timeout=_READ_TIMEOUT)
+        if resp.status_code == 200:
+            return True  # 分支已存在
+    except Exception:
+        pass
+
+    # 2) 获取默认分支名
+    default_branch = 'master'
+    try:
+        repo_url = f"{api_base}/repos/{owner}/{repo}"
+        repo_resp = requests.get(repo_url, headers=headers, timeout=_READ_TIMEOUT)
+        if repo_resp.status_code == 200:
+            default_branch = repo_resp.json().get('default_branch', 'master')
+    except Exception:
+        pass
+
+    # 3) 创建分支
+    create_url = f"{api_base}/repos/{owner}/{repo}/branches"
+    # GitCode 和 Gitee 均使用 branch_name + refs 参数格式
+    create_body = {'branch_name': branch, 'refs': default_branch}
+    create_body.update(body_extra)
+
+    try:
+        resp = requests.post(create_url, json=create_body, headers=headers, timeout=_WRITE_TIMEOUT)
+        if resp.status_code in (200, 201):
+            logger.info(f"[HTTP API] {platform}: 创建分支 {branch} 成功（基于 {default_branch}）")
+            return True
+        else:
+            err_detail = ''
+            try:
+                err_json = resp.json()
+                err_detail = err_json.get('message', '') or str(err_json)[:300]
+            except Exception:
+                err_detail = (resp.text or '')[:300]
+            logger.warning(f"[HTTP API] {platform}: 创建分支 {branch} 失败 HTTP {resp.status_code}: {err_detail} (url={create_url})")
+            return False
+    except Exception as e:
+        logger.warning(f"[HTTP API] {platform}: 创建分支 {branch} 异常: {type(e).__name__}")
+        return False
+
+
 def _api_push_files(src, branch, files_dict, commit_message, shas=None):
     """
     通过 REST API + Token 创建/更新远程仓库中的文件。
@@ -483,6 +550,10 @@ def _api_push_files(src, branch, files_dict, commit_message, shas=None):
         headers['Authorization'] = f'Bearer {token}'
 
     import requests
+
+    # 确保目标分支存在（GitCode 不支持向不存在的分支创建文件）
+    if not _ensure_branch_exists(src, branch, headers, body_extra):
+        return False, f'目标分支 {branch} 不存在且创建失败'
 
     for fpath, content in files_dict.items():
         encoded_path = quote(fpath, safe='/')

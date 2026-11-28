@@ -28,7 +28,7 @@ if not exist "main.py" (
 :: [1/5] 清理旧构建
 :: ============================================================
 echo [1/5] 清理旧构建...
-if exist "dist" rmdir /s /q "dist" 2>nul
+if exist "dist\3.2" rmdir /s /q "dist\3.2" 2>nul
 if exist "build" rmdir /s /q "build" 2>nul
 if exist "Liaoran.spec" del /f /q "Liaoran.spec" 2>nul
 
@@ -74,9 +74,9 @@ echo.
   --name Liaoran ^
   --onedir ^
   --windowed ^
-  --icon "assets\icon.ico" ^
-  --version-file "build\version_info.txt" ^
-  --distpath "dist" ^
+  --icon "%~dp0assets\icon.ico" ^
+  --version-file "%~dp0build\version_info.txt" ^
+  --distpath "dist\3.2" ^
   --workpath "build\temp" ^
   --specpath "build\spec" ^
   --noconfirm ^
@@ -224,7 +224,7 @@ if errorlevel 1 (
 echo.
 echo [后处理] 复制文档...
 
-set "OUT_DIR=dist\Liaoran"
+set "OUT_DIR=dist\3.2\Liaoran"
 if not exist "%OUT_DIR%\docs" mkdir "%OUT_DIR%\docs"
 
 for %%F in (
@@ -260,7 +260,7 @@ echo ==========================================
 echo.
 echo  下一步：
 echo    1. 运行 packaging\windows\build_installer.bat 构建安装包
-echo    2. 或直接运行 dist\Liaoran\Liaoran.exe 测试
+echo    2. 或直接运行 dist\3.2\Liaoran\Liaoran.exe 测试
 echo.
 
 endlocal

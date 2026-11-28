@@ -479,6 +479,8 @@ class ReportGenerator:
         如果样式缺失，添加默认回退样式
         """
         try:
+            from docx.shared import Pt
+
             # 确保 Normal 样式存在且有明确的字体设置
             normal_style = doc.styles['Normal']
             if not normal_style.font.name:

@@ -557,6 +557,7 @@ class UserManager:
             import bcrypt
             return bcrypt.checkpw(password.encode('utf-8'), password_hash.encode('utf-8'))
         except ImportError:
+            import hashlib
             if password_hash.startswith('sha256$'):
                 parts = password_hash.split('$')
                 if len(parts) == 3:

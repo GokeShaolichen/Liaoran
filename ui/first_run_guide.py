@@ -67,7 +67,7 @@ class FirstRunGuideDialog(QDialog):
     PAGES = [
         {
             'title': '欢迎使用了然成绩分析系统',
-            'subtitle': 'v3.1.0',
+            'subtitle': '第三代',
             'body': (
                 '了然成绩分析系统是一款专为教育工作者设计的成绩分析工具。\n\n'
                 '您可以通过"工作流"向导，轻松完成从数据导入到报告导出的全过程。'

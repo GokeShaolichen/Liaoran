@@ -8,7 +8,11 @@ def test_sanitize_input():
     assert "eval" not in security.sanitize_input("evaluate")
 
 
-def test_verify_developer():
-    # 使用正确的密码应该返回 True
-    assert security.verify_developer('985211kaliloveskivybutkylinisnothappy3.1415926') is True
+def test_verify_developer(monkeypatch):
+    bcrypt = pytest.importorskip('bcrypt')
+    password = 'unit-test-password'
+    password_hash = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+    monkeypatch.setattr(security.config, 'DEVELOPER_PASSWORD_HASH', password_hash)
+
+    assert security.verify_developer(password) is True
     assert security.verify_developer('wrong') is False

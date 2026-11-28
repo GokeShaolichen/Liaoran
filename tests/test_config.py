@@ -1,9 +1,11 @@
+import re
+
 import pytest
 import config
 
 
 def test_version():
-    assert config.VERSION == '3.1.0'
+    assert re.fullmatch(r'\d+\.\d+(?:\.\d+)?', config.VERSION)
 
 
 def test_app_name():

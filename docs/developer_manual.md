@@ -1,4 +1,4 @@
-# 了然 v3.1.0 开发者文档
+# 了然第三代开发者文档
 
 ---
 
@@ -93,7 +93,7 @@ config.verify_developer_password(password)  # 返回 True/False
 
 ```python
 APP_NAME = "了然"
-VERSION = "3.1.0"
+VERSION = "x.y.z"  # 由发布流程统一管理
 ```
 
 #### 路径配置

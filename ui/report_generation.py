@@ -531,7 +531,7 @@ class ReportGenerationScreen(QWidget):
             feedback, error = self.ai_module.generate_student_feedback(
                 student_data,
                 class_avg=None,
-                historical_data=None,
+                history_data=None,
             )
 
             self._ai_status.setText('')

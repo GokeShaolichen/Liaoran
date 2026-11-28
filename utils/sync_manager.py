@@ -167,7 +167,7 @@ def sync_pull_log_repo(branches=None, file_filter=None):
     从日志仓库拉取日志文件
 
     使用 REST API 读取公开仓库（免认证）。
-    日志仓库结构：每个设备一个分支（如 device_048f3dac）
+    日志仓库结构：每个设备一个分支（device_<完整设备指纹>）
 
     Args:
         branches: 要拉取的分支列表，None 则拉取所有分支

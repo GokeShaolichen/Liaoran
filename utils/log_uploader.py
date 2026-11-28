@@ -106,20 +106,11 @@ class LogUploader:
             self._thread.join(timeout=5)
 
     def _get_device_branch_name(self):
-        """获取当前设备的分支名（优先使用激活码）"""
-        try:
-            from utils.activation import get_activation_info
-            info = get_activation_info()
-            code = info.get('code', '')
-            if code and code not in ('DEVELOPER', 'MANUAL', 'UNKNOWN'):
-                return f'code_{code}'
-        except Exception:
-            pass
-        # 回退到指纹
+        """获取日志分支名，固定使用完整设备指纹。"""
         try:
             from utils.activation import _get_device_fingerprint
             fp = _get_device_fingerprint()
-            return f"device_{fp[:8]}"
+            return f"device_{fp}"
         except Exception:
             import platform
             return f"device_{platform.node() or 'unknown'}"

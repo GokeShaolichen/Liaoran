@@ -285,8 +285,7 @@ class ChartGenerator:
         if data_count > 500:
             return opts.InitOpts(
                 theme=self.current_theme,
-                animation=False,
-                animation_opts=False
+                animation_opts=opts.AnimationOpts(animation=False)
             )
         return opts.InitOpts(theme=self.current_theme)
     
@@ -1814,7 +1813,7 @@ class ChartGenerator:
                     color=[[0.3, "#91cc75"], [0.7, "#fac858"], [1, "#ee6666"]], width=30
                 )
             ),
-            detail_opts=opts.DetailOpts(formatter="{value}分")
+            detail_label_opts=opts.GaugeDetailOpts(formatter="{value}分")
         )
         gauge.set_global_opts(
             title_opts=opts.TitleOpts(title=title)
@@ -1835,7 +1834,7 @@ class ChartGenerator:
                     color=[[0.3, "#ee6666"], [0.7, "#fac858"], [1, "#91cc75"]], width=30
                 )
             ),
-            detail_opts=opts.DetailOpts(formatter="{value}分")
+            detail_label_opts=opts.GaugeDetailOpts(formatter="{value}分")
         )
         gauge.set_global_opts(
             title_opts=opts.TitleOpts(title=title)
@@ -1908,13 +1907,14 @@ class ChartGenerator:
         """班主任39: 多人平行坐标图，展示多个学生各科成绩对比"""
         title = self.format_title("{班级} 多人平行坐标图", params)
         
-        # 构建平行坐标系数据
-        parallel_data = []
-        for student_name, scores in zip(students, scores_list):
-            parallel_data.append([student_name] + list(scores))
+        # 构建平行坐标系数据（姓名作为系列名，坐标轴仅包含科目成绩）
+        parallel_data = [list(scores) for scores in scores_list]
         
         # 构建schema
-        schema = [opts.ParallelAxisOpts(name=subj) for subj in ["姓名"] + subjects]
+        schema = [
+            opts.ParallelAxisOpts(dim=i, name=subj, min_=0, max_=100)
+            for i, subj in enumerate(subjects)
+        ]
         
         parallel = Parallel(init_opts=opts.InitOpts(theme=self.current_theme))
         parallel.add_schema(schema=schema)
@@ -2442,10 +2442,12 @@ class ChartGenerator:
         """家长/学生24: 科目极坐标图（极坐标条形图，各科极坐标）"""
         title = f"{student_name} 各科成绩极坐标图"
         
-        data = [[subj, score] for subj, score in zip(subjects, scores)]
         polar = Polar(init_opts=opts.InitOpts(theme=self.current_theme))
-        polar.add("", data, type_="bar",
-                  radiusaxis_opts=opts.RadiusAxisOpts(max_=100))
+        polar.add_schema(
+            angleaxis_opts=opts.AngleAxisOpts(data=subjects, type_="category"),
+            radiusaxis_opts=opts.RadiusAxisOpts(max_=100)
+        )
+        polar.add("", scores, type_="bar")
         polar.set_global_opts(title_opts=opts.TitleOpts(title=title))
         return self._save_chart(polar, "p_polar")
     
